@@ -1,0 +1,13 @@
+# Saltos de línea uniformes (LF) en el repositorio, sin importar si se
+# trabaja desde Windows, Mac o Linux.
+* text=auto eol=lf
+
+# Archivos binarios: no tocar.
+*.png binary
+*.jpg binary
+*.jpeg binary
+*.gif binary
+*.webp binary
+*.ico binary
+*.woff binary
+*.woff2 binary
