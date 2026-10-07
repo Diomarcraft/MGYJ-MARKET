@@ -1,3 +1,5 @@
+> **¿Vas a trabajar en el proyecto?** Lee primero la [guía para el equipo](GUIA_EQUIPO.md): instalación, base de datos, `.env` y cómo hacer cambios con ramas y Pull Requests.
+
 # MGYJ Market — Frontend (Figma) + Backend (Node/Express/MySQL)
 
 Este paquete conecta tu frontend de Figma con tu base de datos MySQL
