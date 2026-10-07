@@ -1,0 +1,7 @@
+/* Fuentes de MGYJ MARKET, instaladas en el proyecto (no se cargan desde
+   Google: los visitantes no envían datos a terceros).
+   Inter → texto de la interfaz · Poppins → títulos y marca. */
+@import "@fontsource-variable/inter";
+@import "@fontsource/poppins/500.css";
+@import "@fontsource/poppins/600.css";
+@import "@fontsource/poppins/700.css";

@@ -1,0 +1,478 @@
+// Pruebas de PUNTA A PUNTA por HTTP contra MySQL real:  npm run test:db
+//
+// Levanta la API completa (src/app.js) en un puerto libre, sobre una base
+// TEMPORAL (ver helpers/testDb.js), con un servidor SMTP local de prueba
+// que recibe los correos (helpers/smtpSink.js). Cubre: recuperación de
+// contraseña por correo, cambio de contraseña desde el perfil, cierre de
+// sesiones, protección contra bloqueos provocados, catálogo con búsqueda
+// / filtros / orden / paginación, especificaciones e imágenes antiguas.
+const test = require("node:test");
+const assert = require("node:assert");
+const crypto = require("crypto");
+const db = require("./helpers/testDb"); // fija el entorno de prueba ANTES de cargar la app
+const { startSmtpSink } = require("./helpers/smtpSink");
+
+const PNG_1PX = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg==";
+const FRONTEND_URL = "http://localhost:5173";
+const sha256 = (t) => crypto.createHash("sha256").update(t).digest("hex");
+
+test("API de punta a punta", { skip: db.SKIP, timeout: 180000 }, async (t) => {
+  await db.setup();
+  const sink = await startSmtpSink();
+  Object.assign(process.env, {
+    SMTP_HOST: "127.0.0.1",
+    SMTP_PORT: String(sink.port),
+    SMTP_SECURE: "false",
+    FRONTEND_URL,
+    MAIL_FROM: "MGYJ MARKET <no-responder@test.local>",
+  });
+
+  const app = require("../src/app");
+  const pool = require("../src/config/database");
+  const bcrypt = require("bcryptjs");
+  const userModel = require("../src/models/user.model");
+  const productModel = require("../src/models/product.model");
+  const productSearch = require("../src/services/productSearch.service");
+
+  const server = await new Promise((resolve) => { const s = app.listen(0, "127.0.0.1", () => resolve(s)); });
+  const base = `http://127.0.0.1:${server.address().port}/api`;
+  t.after(async () => {
+    await new Promise((r) => server.close(() => r()));
+    await sink.close();
+    await pool.end();
+    await db.cleanup();
+  });
+
+  // Petición HTTP. `ip` simula la IP del visitante (X-Forwarded-For; el
+  // backend confía en ese header solo si viene de esta misma máquina).
+  // Sin `ip`, cada petición usa una IP distinta (para no chocar con los
+  // límites por IP, que se prueban aparte con IPs explícitas).
+  let ipSeq = 0;
+  const freshIp = () => { ipSeq += 1; return `10.200.${Math.floor(ipSeq / 250)}.${(ipSeq % 250) + 1}`; };
+  async function call(method, path, { token, body, ip = freshIp() } = {}) {
+    const headers = { "Content-Type": "application/json", "X-Forwarded-For": ip };
+    if (token) headers.Authorization = `Bearer ${token}`;
+    const res = await fetch(base + path, { method, headers, body: body === undefined ? undefined : JSON.stringify(body) });
+    const text = await res.text();
+    let json = null;
+    try { json = text ? JSON.parse(text) : null; } catch { json = null; }
+    return { status: res.status, body: json };
+  }
+  const login = (email, password, ip) => call("POST", "/auth/login", { body: { email, password }, ip });
+
+  const uniq = Date.now().toString(36);
+  async function mkUser(name, rol, password) {
+    const id = await userModel.createUserTx({
+      firstName: name, lastName: "Prueba", email: `${name}.${uniq}@test.local`, phone: null,
+      passwordHash: await bcrypt.hash(password, 10), appRole: rol, username: `${name}_${uniq}`,
+      documentNumber: `${name}${uniq}`.slice(0, 30),
+    });
+    return { id, email: `${name}.${uniq}@test.local`, password };
+  }
+  const linkFrom = (mail) => {
+    const m = mail.decoded.match(/https?:\/\/[^\s"<>]+\/reset-password\?token=([a-f0-9]{64})/);
+    assert.ok(m, "el correo trae el enlace de recuperación");
+    return { link: m[0], token: m[1] };
+  };
+
+  // ============================================================
+  await t.test("recuperación de contraseña por correo, de punta a punta", async () => {
+    const u = await mkUser("recupera", "comprador", "ClaveVieja123");
+    const old = await login(u.email, u.password, "10.1.0.1");
+    assert.strictEqual(old.status, 200);
+
+    // 1-6. Solicitud → token → correo con botón y enlace al frontend.
+    const before = sink.messages.length;
+    const r = await call("POST", "/auth/forgot-password", { body: { email: u.email.toUpperCase() } });
+    assert.strictEqual(r.status, 200);
+    const mail = await sink.next(before);
+    assert.ok(mail.to.includes(u.email));
+    assert.match(mail.decoded, /Restablecer contraseña/);
+    const { link, token } = linkFrom(mail);
+    assert.ok(link.startsWith(`${FRONTEND_URL}/reset-password?token=`), "usa FRONTEND_URL");
+    // En la base solo está el hash del token.
+    const [[row]] = await pool.query("SELECT pasr_token, pasr_expires_at > NOW(6) AS vigente FROM password_recoveries WHERE pasr_user_id = ? ORDER BY pasr_id DESC LIMIT 1", [u.id]);
+    assert.strictEqual(row.pasr_token, sha256(token));
+    assert.notStrictEqual(row.pasr_token, token);
+    assert.strictEqual(Number(row.vigente), 1);
+
+    // Correo inexistente: misma respuesta, ningún correo.
+    const n = sink.messages.length;
+    assert.strictEqual((await call("POST", "/auth/forgot-password", { body: { email: "nadie@test.local" } })).status, 200);
+    await new Promise((res) => setTimeout(res, 300));
+    assert.strictEqual(sink.messages.length, n);
+
+    // 7-8. La pantalla valida el enlace y luego cambia la contraseña.
+    assert.strictEqual((await call("POST", "/auth/reset-password/validate", { body: { token } })).status, 200);
+    const mismatch = await call("POST", "/auth/reset-password", { body: { token, newPassword: "ClaveNueva456", confirmPassword: "Otra456789" } });
+    assert.strictEqual(mismatch.status, 400);
+    assert.match(mismatch.body.error, /no coinciden/);
+    const short = await call("POST", "/auth/reset-password", { body: { token, newPassword: "corta", confirmPassword: "corta" } });
+    assert.strictEqual(short.status, 400);
+    const ok = await call("POST", "/auth/reset-password", { body: { token, newPassword: "ClaveNueva456", confirmPassword: "ClaveNueva456" } });
+    assert.strictEqual(ok.status, 200);
+
+    // Sesiones anteriores cerradas; contraseña vieja ya no sirve, la nueva sí.
+    const me = await call("GET", "/auth/me", { token: old.body.token });
+    assert.strictEqual(me.status, 401);
+    assert.strictEqual(me.body.code, "SESSION_REVOKED");
+    assert.strictEqual((await login(u.email, "ClaveVieja123", "10.1.0.1")).status, 401);
+    assert.strictEqual((await login(u.email, "ClaveNueva456", "10.1.0.1")).status, 200);
+
+    // Un solo uso.
+    const reuse = await call("POST", "/auth/reset-password/validate", { body: { token } });
+    assert.strictEqual(reuse.status, 410);
+    assert.match(reuse.body.error, /ya fue utilizado/);
+    assert.strictEqual((await call("POST", "/auth/reset-password", { body: { token, newPassword: "OtraClave789", confirmPassword: "OtraClave789" } })).status, 410);
+
+    // Token inválido / con formato raro.
+    const invalid = await call("POST", "/auth/reset-password/validate", { body: { token: "a".repeat(64) } });
+    assert.strictEqual(invalid.status, 400);
+    assert.strictEqual(invalid.body.error, "El enlace de recuperación no es válido.");
+    assert.strictEqual((await call("POST", "/auth/reset-password/validate", { body: { token: "abc" } })).status, 400);
+
+    // Token vencido.
+    const b2 = sink.messages.length;
+    await call("POST", "/auth/forgot-password", { body: { email: u.email } });
+    const t2 = linkFrom(await sink.next(b2)).token;
+    await pool.query("UPDATE password_recoveries SET pasr_expires_at = NOW(6) - INTERVAL 1 MINUTE WHERE pasr_token = ?", [sha256(t2)]);
+    const expired = await call("POST", "/auth/reset-password/validate", { body: { token: t2 } });
+    assert.strictEqual(expired.status, 410);
+    assert.strictEqual(expired.body.error, "Este enlace de recuperación ha expirado. Solicita uno nuevo.");
+
+    // Pedir otro enlace anula el anterior.
+    const b3 = sink.messages.length;
+    await call("POST", "/auth/forgot-password", { body: { email: u.email } });
+    const t3 = linkFrom(await sink.next(b3)).token;
+    const b4 = sink.messages.length;
+    await call("POST", "/auth/forgot-password", { body: { email: u.email } });
+    const t4 = linkFrom(await sink.next(b4)).token;
+    assert.strictEqual((await call("POST", "/auth/reset-password/validate", { body: { token: t3 } })).status, 410);
+    assert.strictEqual((await call("POST", "/auth/reset-password/validate", { body: { token: t4 } })).status, 200);
+  });
+
+  // ============================================================
+  await t.test("cambio de contraseña desde el perfil y cierre de sesiones", async () => {
+    const u = await mkUser("perfil", "comprador", "ClaveActual123");
+    const s1 = (await login(u.email, u.password, "10.2.0.1")).body.token;
+    const s2 = (await login(u.email, u.password, "10.2.0.2")).body.token;
+
+    // Paso 1 del perfil: verificar la contraseña actual.
+    const v1 = await call("POST", "/auth/verify-password", { token: s1, body: { currentPassword: "NoEsEsta1" } });
+    assert.strictEqual(v1.status, 403);
+    assert.strictEqual(v1.body.error, "La contraseña actual no es correcta.");
+    assert.strictEqual((await call("POST", "/auth/verify-password", { token: s1, body: {} })).status, 400);
+    assert.strictEqual((await call("POST", "/auth/verify-password", { token: s1, body: { currentPassword: u.password } })).status, 200);
+    assert.strictEqual((await call("POST", "/auth/verify-password", { body: { currentPassword: u.password } })).status, 401); // sin sesión
+
+    const wrong = await call("POST", "/auth/change-password", { token: s1, body: { currentPassword: "NoEsEsta1", newPassword: "ClaveNueva999", confirmPassword: "ClaveNueva999" } });
+    assert.strictEqual(wrong.status, 403);
+    assert.strictEqual(wrong.body.error, "La contraseña actual no es correcta.");
+    const noCurrent = await call("POST", "/auth/change-password", { token: s1, body: { newPassword: "ClaveNueva999", confirmPassword: "ClaveNueva999" } });
+    assert.strictEqual(noCurrent.status, 400);
+    const mismatch = await call("POST", "/auth/change-password", { token: s1, body: { currentPassword: u.password, newPassword: "ClaveNueva999", confirmPassword: "ClaveNueva998" } });
+    assert.strictEqual(mismatch.status, 400);
+    const same = await call("POST", "/auth/change-password", { token: s1, body: { currentPassword: u.password, newPassword: u.password, confirmPassword: u.password } });
+    assert.strictEqual(same.status, 400);
+    // Nada de lo anterior cerró sesiones.
+    assert.strictEqual((await call("GET", "/auth/me", { token: s2 })).status, 200);
+
+    const ok = await call("POST", "/auth/change-password", { token: s1, body: { currentPassword: u.password, newPassword: "ClaveNueva999", confirmPassword: "ClaveNueva999" } });
+    assert.strictEqual(ok.status, 200);
+    for (const tk of [s1, s2]) {
+      const me = await call("GET", "/auth/me", { token: tk });
+      assert.strictEqual(me.status, 401);
+      assert.strictEqual(me.body.code, "SESSION_REVOKED");
+    }
+    assert.strictEqual((await login(u.email, u.password, "10.2.0.1")).status, 401);
+    const fresh = await login(u.email, "ClaveNueva999", "10.2.0.1");
+    assert.strictEqual(fresh.status, 200);
+    assert.strictEqual((await call("GET", "/auth/me", { token: fresh.body.token })).status, 200);
+  });
+
+  // ============================================================
+  await t.test("un atacante no puede bloquear la cuenta de otra persona", async () => {
+    const victim = await mkUser("victima", "comprador", "ClaveVictima123");
+    const attacker = "66.66.66.66";
+    for (let i = 0; i < 5; i++) assert.strictEqual((await login(victim.email, "mala" + i, attacker)).status, 401);
+    const blocked = await login(victim.email, "otra-mala", attacker);
+    assert.strictEqual(blocked.status, 429);
+    assert.strictEqual(blocked.body.code, "PAIR_BLOCKED");
+    // Ni con la contraseña correcta entra el atacante desde esa IP…
+    assert.strictEqual((await login(victim.email, victim.password, attacker)).status, 429);
+    // …pero la víctima, desde su conexión, entra normal.
+    assert.strictEqual((await login(victim.email, victim.password, "77.77.77.77")).status, 200);
+    const [[acc]] = await pool.query("SELECT acce_locked_until FROM accesses WHERE acce_user_id = ?", [victim.id]);
+    assert.strictEqual(acc.acce_locked_until, null);
+  });
+
+  await t.test("ataque distribuido: modo protegido solo para dispositivos nuevos", async () => {
+    const v = await mkUser("distribuida", "comprador", "ClaveCasa12345");
+    const home = "88.88.88.88";
+    assert.strictEqual((await login(v.email, v.password, home)).status, 200); // IP de confianza
+    for (let i = 1; i <= 20; i++) await login(v.email, "mala" + i, `100.0.0.${i}`);
+    // El dueño, desde su IP de siempre, sigue entrando.
+    assert.strictEqual((await login(v.email, v.password, home)).status, 200);
+    // Desde un dispositivo nuevo, aun con la clave correcta, queda en pausa.
+    const fromNew = await login(v.email, v.password, "99.99.99.99");
+    assert.strictEqual(fromNew.status, 423);
+    assert.strictEqual(fromNew.body.code, "ACCOUNT_PROTECTED");
+    // Restablecer la contraseña por correo levanta la protección.
+    const b = sink.messages.length;
+    await call("POST", "/auth/forgot-password", { body: { email: v.email } });
+    const token = linkFrom(await sink.next(b)).token;
+    assert.strictEqual((await call("POST", "/auth/reset-password", { body: { token, newPassword: "ClaveNuevaCasa1", confirmPassword: "ClaveNuevaCasa1" } })).status, 200);
+    assert.strictEqual((await login(v.email, "ClaveNuevaCasa1", "99.99.99.99")).status, 200);
+  });
+
+  await t.test("credential stuffing: una IP que prueba muchas cuentas queda frenada", async () => {
+    const ip = "55.55.55.55";
+    let blockedAt = null;
+    for (let i = 1; i <= 60 && !blockedAt; i++) {
+      const r = await login(`no-existe-${i}-${uniq}@test.local`, "x", ip);
+      if (r.status === 429) blockedAt = i;
+      else assert.strictEqual(r.status, 401);
+    }
+    assert.ok(blockedAt && blockedAt <= 51, `bloqueada en el intento ${blockedAt}`);
+    // Otra IP no se ve afectada.
+    assert.strictEqual((await login(`no-existe-x-${uniq}@test.local`, "x", "55.55.55.56")).status, 401);
+  });
+
+  // ============================================================
+  const seller = await mkUser("tienda", "vendedor", "ClaveTienda123");
+  const buyer = await mkUser("cliente", "comprador", "ClaveCliente123");
+  const [cats] = await pool.query("SELECT cate_id, cate_code FROM categories");
+  const catId = (code) => cats.find((c) => c.cate_code === code)?.cate_id ?? cats[0].cate_id;
+  const SPECS_10 = [
+    ["Marca", "Samsung"], ["Modelo", "Galaxy A54"], ["Color", "Negro"], ["Memoria RAM", "8 GB"], ["Almacenamiento", "256 GB"],
+    ["Procesador", "Exynos 1380"], ["Pantalla", "6.4 pulgadas"], ["Batería", "5000 mAh"], ["Sistema operativo", "Android 14"], ["Garantía", "12 meses"],
+  ].map(([label, value]) => ({ label, value }));
+  const seed = [
+    ["Teléfono Samsung Galaxy A54", "ELEC", 1500000, SPECS_10],
+    ["Celular Galaxy Negro Samsung", "ELEC", 1200000],
+    ["Celular Samsung Galaxy S23", "ELEC", 3200000],
+    ["iPhone 15", "ELEC", 4000000],
+    ["iPhone 15 Pro", "ELEC", 5000000],
+    ["iPhone 15 Pro Max", "ELEC", 6000000],
+    ["iPhone 14", "ELEC", 3000000],
+    ["Funda transparente", "ELEC", 30000, [], "Compatible con iPhone 15 y iPhone 15 Pro"],
+    ["Computador portátil Lenovo IdeaPad", "ELEC", 2800000],
+    ["Audífonos Sony inalámbricos", "ELEC", 900000],
+    ["Cámara Canon EOS Rebel", "ELEC", 2500000],
+    ["Televisor LG 55 pulgadas", "ELEC", 2200000],
+    ["Camisa deportiva Nike Hombre", "ROPA", 120000],
+  ];
+  const ids = {};
+  for (const [name, code, price, specs = [], description = `Descripción de ${name}`] of seed) {
+    ids[name] = await productModel.create({
+      sellerId: seller.id, categoryId: catId(code), name, description, price, stock: 5, images: [], specifications: specs, location: "Bogotá",
+    });
+  }
+  // Uno pausado y uno eliminado: no deben salir en el catálogo.
+  const pausedId = await productModel.create({ sellerId: seller.id, categoryId: catId("ELEC"), name: "Samsung pausado", description: "x", price: 1000, stock: 1, images: [], specifications: [] });
+  await productModel.update(pausedId, { estado: "pausado" });
+  const deletedId = await productModel.create({ sellerId: seller.id, categoryId: catId("ELEC"), name: "Samsung eliminado", description: "x", price: 1000, stock: 1, images: [], specifications: [] });
+  await productModel.softDelete(deletedId);
+  productSearch.invalidate();
+
+  const names = async (query) => (await call("GET", `/products?limit=60&${query}`)).body.products.map((p) => p.name);
+  const searchNames = (q) => names(`search=${encodeURIComponent(q)}`);
+  const SAMSUNG = ["Teléfono Samsung Galaxy A54", "Celular Galaxy Negro Samsung", "Celular Samsung Galaxy S23"];
+
+  await t.test("catálogo: búsqueda tolerante en el servidor", async () => {
+    assert.deepStrictEqual(await searchNames("telefono"), await searchNames("teléfono"));
+    assert.strictEqual((await searchNames("telefono"))[0], "Teléfono Samsung Galaxy A54");
+    assert.strictEqual((await searchNames("cámara"))[0], "Cámara Canon EOS Rebel");
+    assert.deepStrictEqual(await searchNames("camara"), await searchNames("cámara"));
+    assert.strictEqual((await searchNames("audifonos"))[0], "Audífonos Sony inalámbricos");
+    assert.deepStrictEqual(await searchNames("audífonos"), await searchNames("audifonos"));
+    const samsung = await searchNames("samsung");
+    assert.deepStrictEqual([...samsung].sort(), [...SAMSUNG].sort()); // ni pausado ni eliminado
+    for (const q of ["SAMSUNG", "Samsung", "SaMsUnG"]) assert.deepStrictEqual(await searchNames(q), samsung);
+    for (const q of ["samsng", "samsumg", "samsun", "sams"]) {
+      const r = await searchNames(q);
+      for (const n of SAMSUNG) assert.ok(r.includes(n), `${q} → ${n}`);
+    }
+    for (const q of ["computador", "computdor", "computad", "comput"]) {
+      assert.strictEqual((await searchNames(q))[0], "Computador portátil Lenovo IdeaPad", q);
+    }
+    for (const q of ["telefo", "telofono"]) assert.strictEqual((await searchNames(q))[0], "Teléfono Samsung Galaxy A54", q);
+    const ip15 = await searchNames("iphone 15");
+    assert.deepStrictEqual(ip15.slice(0, 3), ["iPhone 15", "iPhone 15 Pro", "iPhone 15 Pro Max"]);
+    assert.ok(!ip15.includes("iPhone 14"));
+    assert.deepStrictEqual((await searchNames("iphone 15 pro")).slice(0, 2), ["iPhone 15 Pro", "iPhone 15 Pro Max"]);
+    const pro = await searchNames("iphone pro");
+    assert.ok(pro.includes("iPhone 15 Pro") && pro.includes("iPhone 15 Pro Max"));
+    const cs = await searchNames("celular samsung");
+    assert.deepStrictEqual([...cs].sort(), [...(await searchNames("samsung celular"))].sort());
+    assert.ok(cs.includes("Celular Galaxy Negro Samsung") && cs.includes("Celular Samsung Galaxy S23"));
+    assert.strictEqual((await searchNames("celular samsung negro"))[0], "Celular Galaxy Negro Samsung");
+    // Especificaciones también cuentan (Exynos solo está en una especificación).
+    assert.deepStrictEqual(await searchNames("exynos"), ["Teléfono Samsung Galaxy A54"]);
+    assert.deepStrictEqual(await searchNames("televisor"), ["Televisor LG 55 pulgadas"]);
+    const none = await call("GET", "/products?search=xyzqwerty");
+    assert.strictEqual(none.body.total, 0);
+    assert.deepStrictEqual(none.body.products, []);
+  });
+
+  await t.test("catálogo: filtros, orden y paginación en el servidor", async () => {
+    const p1 = await call("GET", "/products?page=1&limit=5");
+    assert.strictEqual(p1.status, 200);
+    for (const k of ["products", "page", "limit", "total", "totalPages"]) assert.ok(k in p1.body, k);
+    assert.strictEqual(p1.body.total, seed.length);
+    assert.strictEqual(p1.body.totalPages, Math.ceil(seed.length / 5));
+    assert.strictEqual(p1.body.products.length, 5);
+    const p2 = await call("GET", "/products?page=2&limit=5");
+    assert.strictEqual(p2.body.page, 2);
+    const overlap = p1.body.products.filter((a) => p2.body.products.some((b) => b.id === a.id));
+    assert.strictEqual(overlap.length, 0);
+    const last = await call("GET", `/products?page=${p1.body.totalPages}&limit=5`);
+    assert.strictEqual(last.body.products.length, seed.length - 5 * (p1.body.totalPages - 1));
+    assert.ok(!("sellerEmail" in p1.body.products[0]));
+
+    assert.deepStrictEqual(await names("category=ropa"), ["Camisa deportiva Nike Hombre"]);
+    assert.deepStrictEqual(await names("search=samsung&category=ropa"), []);
+    const asc = (await call("GET", "/products?limit=60&sort=precio-asc")).body.products.map((p) => p.price);
+    assert.deepStrictEqual(asc, [...asc].sort((a, b) => a - b));
+    const ranged = (await call("GET", "/products?limit=60&minPrice=1000000&maxPrice=3000000")).body.products;
+    assert.ok(ranged.length > 0 && ranged.every((p) => p.price >= 1000000 && p.price <= 3000000));
+    const searchPaged = await call("GET", "/products?search=iphone&limit=2&page=2");
+    assert.strictEqual(searchPaged.body.products.length, 2);
+    assert.ok(searchPaged.body.total >= 4);
+    // Pausado: visible en su página (como antes); eliminado: 404.
+    assert.strictEqual((await call("GET", `/products/${pausedId}`)).status, 200);
+    assert.strictEqual((await call("GET", `/products/${deletedId}`)).status, 404);
+  });
+
+  await t.test("especificaciones: se guardan y se muestran las 10; 11 es error", async () => {
+    const got = await call("GET", `/products/${ids["Teléfono Samsung Galaxy A54"]}`);
+    assert.deepStrictEqual(got.body.product.specifications, SPECS_10);
+    const sellerToken = (await login(seller.email, seller.password, "10.3.0.1")).body.token;
+    const body = { name: "Producto con 10 specs", description: "Prueba", price: 50000, stock: 2, category: "electronica", images: [PNG_1PX], specifications: SPECS_10, contentDeclaration: true };
+    // Sin la declaración del vendedor (derechos sobre imágenes / veracidad) no se publica.
+    const noDecl = await call("POST", "/products", { token: sellerToken, body: { ...body, contentDeclaration: undefined } });
+    assert.strictEqual(noDecl.status, 400);
+    const created = await call("POST", "/products", { token: sellerToken, body });
+    assert.strictEqual(created.status, 201);
+    const [[decl]] = await pool.query("SELECT cons_type, cons_reference_id FROM user_consents WHERE cons_user_id = ? AND cons_type = 'SELLER_CONTENT'", [seller.id]);
+    assert.strictEqual(Number(decl.cons_reference_id), created.body.product.id);
+    const again = await call("GET", `/products/${created.body.product.id}`);
+    assert.strictEqual(again.body.product.specifications.length, 10);
+    assert.deepStrictEqual(again.body.product.specifications.map((s) => s.label), SPECS_10.map((s) => s.label));
+    const eleven = await call("POST", "/products", { token: sellerToken, body: { ...body, specifications: [...SPECS_10, { label: "Extra", value: "11" }] } });
+    assert.strictEqual(eleven.status, 400);
+    // Las publicaciones del vendedor (incluida la pausada) se piden aparte.
+    const mine = await call("GET", "/products/mine", { token: sellerToken });
+    assert.ok(mine.body.products.some((p) => p.id === pausedId));
+    assert.ok(!mine.body.products.some((p) => p.id === deletedId));
+  });
+
+  await t.test("imágenes antiguas en Base64 (avatar y chat) se siguen viendo", async () => {
+    await pool.query("UPDATE users SET user_avatar_url = ? WHERE user_id = ?", [PNG_1PX, seller.id]);
+    const prod = await call("GET", `/products/${ids["iPhone 15"]}`);
+    assert.strictEqual(prod.body.product.sellerInfo.avatar, PNG_1PX);
+
+    const buyerToken = (await login(buyer.email, buyer.password, "10.4.0.1")).body.token;
+    const me = await call("GET", "/auth/me", { token: buyerToken });
+    assert.strictEqual(me.status, 200);
+    const conv = await call("POST", "/conversations/start", { token: buyerToken, body: { productId: ids["iPhone 15"] } });
+    assert.strictEqual(conv.status, 200);
+    const convId = conv.body.conversationId;
+    // Mensaje de foto guardado con el sistema anterior (base64 en la base).
+    await pool.query("INSERT INTO messages (mess_conv_id, mess_sender_id, mess_content, mess_is_read) VALUES (?, ?, ?, 0)", [convId, seller.id, PNG_1PX]);
+    // Mensaje de foto nuevo: se guarda como archivo.
+    const sent = await call("POST", `/conversations/${convId}/messages`, { token: buyerToken, body: { content: PNG_1PX } });
+    assert.strictEqual(sent.status, 201);
+    assert.match(sent.body.message.content, /^\/uploads\/chat\/[a-f0-9]{32}\.png$/);
+    const file = await fetch(base.replace(/\/api$/, "") + sent.body.message.content);
+    assert.strictEqual(file.status, 200);
+
+    const msgs = await call("GET", `/conversations/${convId}/messages`, { token: buyerToken });
+    const legacy = msgs.body.messages.find((m) => m.content === PNG_1PX);
+    assert.ok(legacy && legacy.is_image, "la foto antigua en base64 sigue llegando como imagen");
+    assert.ok(msgs.body.messages.some((m) => m.content === sent.body.message.content && m.is_image));
+  });
+
+  await t.test("registro: consentimiento explícito obligatorio y guardado; sexo opcional", async () => {
+    const [[docType]] = await pool.query("SELECT doty_id FROM document_types ORDER BY doty_id LIMIT 1");
+    const base = {
+      firstName: "Nueva", lastName: "Persona", documentTypeId: String(docType.doty_id), documentNumber: `DOC${uniq}`,
+      email: `nueva.${uniq}@test.local`, username: `nueva_${uniq}`, password: "ClaveSegura123", confirmPassword: "ClaveSegura123",
+      rol: "comprador", telefono: "300 123 4567", departmentCode: "05", cityCode: "05001", address: "Calle 10 # 20-30",
+    };
+    const sinConsentimiento = await call("POST", "/auth/register", { body: base });
+    assert.strictEqual(sinConsentimiento.status, 400);
+    assert.ok(sinConsentimiento.body.fields.acceptTerms);
+    // Validaciones del servidor: ciudad de otro departamento, contraseñas distintas, sin teléfono.
+    const badCity = await call("POST", "/auth/register", { body: { ...base, acceptTerms: true, departmentCode: "11" } });
+    assert.ok(badCity.status === 400 && badCity.body.fields.cityCode);
+    const badConfirm = await call("POST", "/auth/register", { body: { ...base, acceptTerms: true, confirmPassword: "Otra123456" } });
+    assert.ok(badConfirm.status === 400 && badConfirm.body.fields.confirmPassword);
+    const noPhone = await call("POST", "/auth/register", { body: { ...base, acceptTerms: true, telefono: "" } });
+    assert.ok(noPhone.status === 400 && noPhone.body.fields.phoneNumber);
+
+    const ok = await call("POST", "/auth/register", { body: { ...base, acceptTerms: true } }); // sin sexo: es opcional
+    assert.strictEqual(ok.status, 201);
+    assert.deepStrictEqual(
+      [ok.body.user.department, ok.body.user.city, ok.body.user.cityCode, ok.body.user.address],
+      ["Antioquia", "Medellín", "05001", "Calle 10 # 20-30"]
+    );
+    // Se puede iniciar sesión con el nombre de usuario (no solo con el correo).
+    assert.strictEqual((await login(base.username, base.password, "10.6.0.1")).status, 200);
+    // Y cambiar la ubicación desde el perfil.
+    const tk = ok.body.token;
+    const upd = await call("PATCH", "/auth/me", { token: tk, body: { departmentCode: "11", cityCode: "11001", address: "Carrera 7 # 72-41" } });
+    assert.strictEqual(upd.status, 200);
+    assert.strictEqual(upd.body.user.city, "Bogotá, D.C.");
+    const col = await call("GET", "/catalogs/colombia");
+    assert.strictEqual(col.body.departments.length, 33);
+    const [rows] = await pool.query("SELECT cons_type, cons_version, cons_ip FROM user_consents WHERE cons_user_id = ? ORDER BY cons_type", [ok.body.user.id]);
+    assert.deepStrictEqual(rows.map((r) => r.cons_type), ["PRIVACY", "TERMS"]);
+    assert.ok(rows.every((r) => r.cons_version && r.cons_ip));
+  });
+
+  await t.test("reseñas: se pueden reportar y un admin las retira", async () => {
+    const admin = await mkUser("moderador", "admin", "ClaveAdmin123");
+    const pid = ids["iPhone 15 Pro"];
+    const [ins] = await pool.query("INSERT INTO comments (comm_user_id, comm_prod_id, comm_content, comm_rating) VALUES (?, ?, ?, 5)", [buyer.id, pid, "Reseña falsa de prueba"]);
+    const reviewId = ins.insertId;
+    const sellerToken = (await login(seller.email, seller.password, "10.5.0.1")).body.token;
+    const buyerToken = (await login(buyer.email, buyer.password, "10.5.0.2")).body.token;
+    const adminToken = (await login(admin.email, admin.password, "10.5.0.3")).body.token;
+    assert.strictEqual((await call("POST", `/products/reviews/${reviewId}/report`, { token: buyerToken, body: { reason: "x" } })).status, 400); // la propia no
+    assert.strictEqual((await call("POST", `/products/reviews/${reviewId}/report`, { token: sellerToken, body: { reason: "Es falsa" } })).status, 200);
+    const reported = await call("GET", "/admin/reviews?filter=reported", { token: adminToken });
+    const item = reported.body.reviews.find((r) => r.id === reviewId);
+    assert.ok(item && item.reports === 1 && item.reasons.includes("Es falsa"));
+    assert.strictEqual((await call("GET", "/admin/reviews", { token: sellerToken })).status, 403); // solo admin
+    assert.strictEqual((await call("DELETE", `/admin/reviews/${reviewId}`, { token: adminToken, body: { reason: "Reseña falsa" } })).status, 200);
+    const prod = await call("GET", `/products/${pid}`);
+    assert.ok(!prod.body.product.reviews.some((r) => Number(r.id) === reviewId));
+    const [[mod]] = await pool.query("SELECT mode_action FROM moderations WHERE mode_comm_id = ?", [reviewId]);
+    assert.strictEqual(mod.mode_action, "DELETE_REVIEW");
+    // El autor también puede borrar su propia reseña.
+    const [ins2] = await pool.query("INSERT INTO comments (comm_user_id, comm_prod_id, comm_content, comm_rating) VALUES (?, ?, ?, 4)", [buyer.id, pid, "Mi reseña"]);
+    assert.strictEqual((await call("DELETE", `/products/reviews/${ins2.insertId}`, { token: sellerToken })).status, 404);
+    assert.strictEqual((await call("DELETE", `/products/reviews/${ins2.insertId}`, { token: buyerToken })).status, 200);
+  });
+
+  await t.test("favoritos: guardar, listar, quitar; solo con sesión", async () => {
+    const tk = (await login(buyer.email, buyer.password, "10.7.0.1")).body.token;
+    const pid = ids["iPhone 15"];
+    assert.strictEqual((await call("PUT", `/favorites/${pid}`)).status, 401);
+    assert.strictEqual((await call("PUT", `/favorites/${pid}`, { token: tk })).status, 200);
+    assert.strictEqual((await call("PUT", `/favorites/${pid}`, { token: tk })).status, 200); // idempotente
+    assert.deepStrictEqual((await call("GET", "/favorites/ids", { token: tk })).body.ids, [pid]);
+    const list = await call("GET", "/favorites", { token: tk });
+    assert.deepStrictEqual(list.body.products.map((p) => p.name), ["iPhone 15"]);
+    assert.strictEqual((await call("PUT", "/favorites/99999999", { token: tk })).status, 404);
+    assert.strictEqual((await call("DELETE", `/favorites/${pid}`, { token: tk })).status, 200);
+    assert.deepStrictEqual((await call("GET", "/favorites/ids", { token: tk })).body.ids, []);
+  });
+
+  await t.test("reseñas: solo quien compró", async () => {
+    const buyerToken = (await login(buyer.email, buyer.password, "10.4.0.1")).body.token;
+    const r = await call("POST", `/products/${ids["iPhone 15"]}/reviews`, { token: buyerToken, body: { comment: "Muy bueno", rating: 5 } });
+    assert.strictEqual(r.status, 403);
+  });
+});

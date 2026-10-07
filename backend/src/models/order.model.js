@@ -1,0 +1,114 @@
+const pool = require("../config/database");
+const stock = require("../services/stock.service");
+
+async function createOrderTx({ buyerId, items, subtotal, shipping, total, amountInCents, paymentMethod, address, city, reference, status = "PENDING" }) {
+  const conn = await pool.getConnection();
+  try {
+    await conn.beginTransaction();
+
+    const [result] = await conn.query(
+      `INSERT INTO orders
+        (ord_buyer_id, ord_status, ord_subtotal, ord_shipping, ord_total, ord_amount_in_cents,
+         ord_stock_reserved, ord_payment_method, ord_address, ord_city, ord_wompi_reference)
+       VALUES (?, ?, ?, ?, ?, ?, 1, ?, ?, ?, ?)`,
+      [buyerId, status, subtotal, shipping, total, amountInCents, paymentMethod, address, city, reference]
+    );
+    const orderId = result.insertId;
+
+    // Reserva las unidades en la misma transacción: si alguna ya no
+    // alcanza, no se crea la orden (rollback) y el comprador recibe 409.
+    await stock.reserveItems(conn, items);
+
+    for (const it of items) {
+      await conn.query(
+        `INSERT INTO order_items (oit_order_id, oit_product_id, oit_seller_id, oit_quantity, oit_unit_price)
+         VALUES (?, ?, ?, ?, ?)`,
+        [orderId, it.id, it.sellerId || null, it.quantity, it.price]
+      );
+    }
+
+    await conn.commit();
+    return orderId;
+  } catch (err) {
+    await conn.rollback();
+    throw err;
+  } finally {
+    conn.release();
+  }
+}
+
+function rowToOrder(row) {
+  if (!row) return null;
+  return {
+    id: row.ord_id,
+    status: row.ord_status,
+    subtotal: Number(row.ord_subtotal),
+    shipping: Number(row.ord_shipping),
+    total: Number(row.ord_total),
+    paymentMethod: row.ord_payment_method,
+    address: row.ord_address,
+    city: row.ord_city,
+    createdAt: row.ord_created_at,
+    paidAt: row.ord_paid_at || null,
+    deliveredAt: row.ord_delivered_at || null,
+  };
+}
+
+async function findByReference(reference) {
+  const [rows] = await pool.query(`SELECT * FROM orders WHERE ord_wompi_reference = ? LIMIT 1`, [reference]);
+  return rows[0] || null;
+}
+
+async function findById(id, buyerId) {
+  const [rows] = await pool.query(`SELECT * FROM orders WHERE ord_id = ? AND ord_buyer_id = ? LIMIT 1`, [id, buyerId]);
+  return rows[0] || null;
+}
+
+// Para avisarle a cada vendedor qué le vendieron — agrupado por
+// vendedor, con el nombre del producto para el mensaje.
+async function getItemsForNotification(orderId) {
+  const [rows] = await pool.query(
+    `SELECT oi.oit_seller_id AS seller_id, oi.oit_quantity AS quantity, p.prod_name AS product_name
+     FROM order_items oi
+     JOIN products p ON p.prod_id = oi.oit_product_id
+     WHERE oi.oit_order_id = ?`,
+    [orderId]
+  );
+  return rows;
+}
+
+async function markStatus(reference, status, wompiTransactionId, realPaymentMethod) {
+  await pool.query(
+    `UPDATE orders SET
+       ord_status = ?,
+       ord_wompi_transaction_id = COALESCE(?, ord_wompi_transaction_id),
+       ord_payment_method = COALESCE(?, ord_payment_method)
+     WHERE ord_wompi_reference = ?`,
+    [status, wompiTransactionId || null, realPaymentMethod || null, reference]
+  );
+}
+
+// Historial de compras del comprador: solo ve su pago y sus productos
+// (nunca comisiones ni saldos de vendedores).
+async function listByBuyer(buyerId, limit = 50) {
+  const [orders] = await pool.query(
+    `SELECT * FROM orders WHERE ord_buyer_id = ? ORDER BY ord_id DESC LIMIT ?`,
+    [buyerId, limit]
+  );
+  if (orders.length === 0) return [];
+  const [items] = await pool.query(
+    `SELECT oi.oit_order_id AS order_id, oi.oit_product_id AS product_id, oi.oit_quantity AS quantity,
+            oi.oit_unit_price AS unit_price, p.prod_name AS name
+     FROM order_items oi JOIN products p ON p.prod_id = oi.oit_product_id
+     WHERE oi.oit_order_id IN (?)`,
+    [orders.map((o) => o.ord_id)]
+  );
+  return orders.map((o) => ({
+    ...rowToOrder(o),
+    items: items
+      .filter((i) => i.order_id === o.ord_id)
+      .map((i) => ({ productId: i.product_id, name: i.name, quantity: i.quantity, unitPrice: Number(i.unit_price) })),
+  }));
+}
+
+module.exports = { createOrderTx, rowToOrder, findByReference, findById, getItemsForNotification, markStatus, listByBuyer };

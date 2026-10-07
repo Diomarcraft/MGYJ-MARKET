@@ -1,0 +1,8 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="400" height="300" viewBox="0 0 400 300" role="img" aria-label="Producto sin imagen">
+  <rect width="400" height="300" fill="#ececf0"/>
+  <g fill="none" stroke="#5f5f6e" stroke-width="10" stroke-linecap="round" stroke-linejoin="round">
+    <path d="M150 110h100l-12 70h-76z"/>
+    <path d="M168 110v-12a32 32 0 0 1 64 0v12"/>
+  </g>
+  <text x="200" y="230" font-family="Arial, sans-serif" font-size="18" fill="#5f5f6e" text-anchor="middle">Sin imagen</text>
+</svg>

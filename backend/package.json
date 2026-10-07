@@ -1,0 +1,36 @@
+{
+  "name": "mgyj-market-backend",
+  "version": "1.0.0",
+  "private": true,
+  "type": "commonjs",
+  "description": "API Node.js + Express + MySQL para MGYJ Market (conecta el frontend de Figma con la base de datos mgyj_market)",
+  "main": "src/server.js",
+  "scripts": {
+    "start": "node src/server.js",
+    "dev": "nodemon src/server.js",
+    "wallet:backfill": "node scripts/backfill-wallets.js",
+    "wallet:encrypt-accounts": "node scripts/encrypt-payout-accounts.js",
+    "test": "node --test test/finance.test.js test/lote7.test.js test/search.test.js",
+    "images:migrate": "node scripts/migrate-images-to-files.js",
+    "test:db": "node --test --test-concurrency=1 test/integration.db.test.js test/e2e.http.test.js",
+    "db:migrate": "node scripts/migrate.js"
+  },
+  "dependencies": {
+    "bcryptjs": "^2.4.3",
+    "cors": "^2.8.5",
+    "dotenv": "^16.4.5",
+    "express": "^4.19.2",
+    "express-rate-limit": "^8.7.0",
+    "helmet": "^8.3.0",
+    "jsonwebtoken": "^9.0.2",
+    "mysql2": "^3.11.0",
+    "nodemailer": "^10.0.13",
+    "vite": "6.4.3"
+  },
+  "devDependencies": {
+    "nodemon": "^3.1.4"
+  },
+  "allowScripts": {
+    "esbuild@0.25.12": true
+  }
+}
