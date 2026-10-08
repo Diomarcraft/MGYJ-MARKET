@@ -186,6 +186,8 @@ export function Checkout({ onNavigate }: CheckoutProps) {
       const resp = await api.post<CheckoutResponse>("/payments/checkout", {
         address: address.trim(),
         city: city.trim(),
+        region: region.trim(),
+        phone: deliveryPhone.trim(),
         paymentMethod,
       });
 
@@ -195,7 +197,7 @@ export function Checkout({ onNavigate }: CheckoutProps) {
       // Usa la URL con la que se abrió la app (ngrok en desarrollo, tu
       // dominio real en producción) — nunca "localhost", porque Wompi
       // bloquea esa palabra dentro de redirect-url.
-      const redirectUrl = `${window.location.origin}${window.location.pathname}`;
+      const redirectUrl = `${window.location.origin}/checkout`;
 
       const params = new URLSearchParams({
         "public-key": resp.publicKey,

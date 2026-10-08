@@ -4,6 +4,7 @@ import { api } from "../../lib/api";
 import type { Producto } from "../context/ProductContext";
 import { useFavorites } from "../context/FavoritesContext";
 import { TarjetaProducto, TarjetaProductoCargando } from "./catalogo/TarjetaProducto";
+import { BarraPagina } from "./BarraPagina";
 
 interface FavoritosProps {
   onNavigate: (view: string) => void;
@@ -29,6 +30,7 @@ export function Favoritos({ onNavigate }: FavoritosProps) {
 
   return (
     <div className="size-full bg-[#f6f7fb] overflow-auto">
+      <BarraPagina onNavigate={onNavigate} />
       <main className="max-w-7xl mx-auto px-4 py-8">
         <div className="flex items-center gap-4 mb-8">
           <button onClick={() => onNavigate("dashboard")} className="p-2 hover:bg-muted rounded-lg transition-colors" aria-label="Volver">

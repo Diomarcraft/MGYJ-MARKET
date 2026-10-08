@@ -39,6 +39,9 @@ async function start() {
     process.exit(1);
   }
 
+  // En producción: avisa de lo que sigue en modo prueba o es inseguro.
+  require("./config/productionCheck").run();
+
   const server = http.createServer(app);
 
   if (!isProd && serveFrontend) {
@@ -66,6 +69,21 @@ async function start() {
         server: { middlewareMode: true, hmr: { server } },
       });
 
+      // /producto/:id: el mismo index.html pero con título, descripción
+      // y foto del producto, para la vista previa al compartir el enlace.
+      const seo = require("./utils/seo");
+      const fs = require("fs");
+      app.get("/producto/:id(\\d+)", async (req, res, next) => {
+        try {
+          const meta = await seo.productMeta(req, req.params.id);
+          let html = fs.readFileSync(path.join(frontendRoot, "index.html"), "utf8");
+          html = await vite.transformIndexHtml(req.originalUrl, html);
+          res.status(meta ? 200 : 404).type("html").send(seo.injectMeta(html, meta || {}));
+        } catch (err) {
+          next(err);
+        }
+      });
+
       // Debe ir DESPUÉS de las rutas /api/*: todo lo que no sea API lo
       // resuelve Vite (sirve index.html, los módulos de React, etc).
       app.use(vite.middlewares);
@@ -86,10 +104,29 @@ async function start() {
     const indexHtml = path.join(distDir, "index.html");
     if (fs.existsSync(indexHtml)) {
       app.use(express.static(distDir, { index: false, maxAge: "1h" }));
-      app.use((req, res, next) => {
+      const seo = require("./utils/seo");
+      // index.html se relee si cambió (p. ej. tras un nuevo npm run build
+      // sin reiniciar): si no, apuntaría a archivos /assets que ya no existen.
+      let cached = { mtime: 0, html: "" };
+      const baseHtmlNow = () => {
+        const mtime = fs.statSync(indexHtml).mtimeMs;
+        if (mtime !== cached.mtime) cached = { mtime, html: fs.readFileSync(indexHtml, "utf8") };
+        return cached.html;
+      };
+      app.use(async (req, res, next) => {
         if (req.method !== "GET" && req.method !== "HEAD") return next();
+        // Un archivo de /assets que no existe es un 404 real, no la página.
+        if (req.path.startsWith("/assets/")) return res.status(404).type("text/plain").send("No encontrado");
+        const baseHtml = baseHtmlNow();
         res.setHeader("Cache-Control", "no-cache");
-        res.sendFile(indexHtml);
+        const m = /^\/producto\/(\d+)\/?$/.exec(req.path);
+        if (!m) return res.type("html").send(seo.injectMeta(baseHtml, {}));
+        try {
+          const meta = await seo.productMeta(req, m[1]);
+          res.status(meta ? 200 : 404).type("html").send(seo.injectMeta(baseHtml, meta || {}));
+        } catch (err) {
+          next(err);
+        }
       });
       console.log(`🎨 Frontend compilado servido desde ${distDir}`);
     } else {

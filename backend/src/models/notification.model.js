@@ -29,7 +29,9 @@ async function countUnread(userId) {
 }
 
 async function create({ userId, title, content }) {
-  await pool.query(`INSERT INTO notifications (noti_user_id, noti_title, noti_content) VALUES (?, ?, ?)`, [userId, title, content]);
+  const [r] = await pool.query(`INSERT INTO notifications (noti_user_id, noti_title, noti_content) VALUES (?, ?, ?)`, [userId, title, content]);
+  // Aviso instantáneo si la persona tiene la app abierta (ver realtime.service).
+  require("../services/realtime.service").publish(userId, "notification", { id: r.insertId, title });
 }
 
 async function remove(id, userId) {

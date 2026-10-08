@@ -8,6 +8,8 @@ const { signToken } = require("../utils/jwt");
 const imageStore = require("../utils/imageStore");
 const mailer = require("../utils/mailer");
 const loginGuard = require("../services/loginGuard.service");
+const twoFactor = require("../services/twoFactor.service");
+const { verifyToken } = require("../utils/jwt");
 const legal = require("../config/legal");
 const { resolveCity } = require("../utils/colombia");
 
@@ -154,6 +156,47 @@ const login = asyncHandler(async (req, res) => {
   const row = await userModel.findById(access.acce_user_id);
   if (!row.is_active) return res.status(403).json({ error: "Tu cuenta está bloqueada." });
 
+  // Verificación en dos pasos: la contraseña es correcta, pero la sesión
+  // solo se entrega con el código de la app (ver loginSecondStep).
+  if (await twoFactor.isEnabled(row.id)) {
+    const challenge = signToken({ uid: row.id, tv: Number(row.token_version || 0), purpose: "2fa", idf: identifier }, "5m");
+    return res.json({ twoFactorRequired: true, challenge });
+  }
+
+  await loginGuard.recordSuccess(attempt);
+  res.json({ token: tokenFor(row), user: userModel.rowToUser(row) });
+});
+
+// Segundo paso del inicio de sesión: código de 6 dígitos o de respaldo.
+const loginSecondStep = asyncHandler(async (req, res) => {
+  let payload;
+  try {
+    payload = verifyToken(String(req.body?.challenge || ""));
+  } catch {
+    return res.status(401).json({ error: "Pasaron más de 5 minutos. Inicia sesión de nuevo.", code: "CHALLENGE_EXPIRED" });
+  }
+  if (payload.purpose !== "2fa") return res.status(401).json({ error: "Solicitud inválida." });
+  const row = await userModel.findById(payload.uid);
+  if (!row || Number(row.token_version || 0) !== Number(payload.tv || 0)) {
+    return res.status(401).json({ error: "Inicia sesión de nuevo.", code: "CHALLENGE_EXPIRED" });
+  }
+  if (!row.is_active) return res.status(403).json({ error: "Tu cuenta está bloqueada." });
+
+  const access = await authModel.getAccessByUserId(row.id);
+  const attempt = { identifier: payload.idf || row.email, ip: req.ip, access };
+  try {
+    await loginGuard.assertCanAttempt(attempt);
+  } catch (err) {
+    if (err instanceof loginGuard.LoginBlockedError) {
+      res.set("Retry-After", String(err.retryAfterSeconds));
+      return res.status(err.status).json({ error: err.message, code: err.code });
+    }
+    throw err;
+  }
+  if (!(await twoFactor.checkCode(row.id, req.body?.code))) {
+    await loginGuard.recordFailure(attempt);
+    return res.status(401).json({ error: "El código no es correcto o ya se usó." });
+  }
   await loginGuard.recordSuccess(attempt);
   res.json({ token: tokenFor(row), user: userModel.rowToUser(row) });
 });
@@ -285,42 +328,6 @@ function frontendBaseUrl(req) {
   return process.env.NODE_ENV === "production" ? "" : `${req.protocol}://${req.get("host")}`;
 }
 
-function escapeHtml(text) {
-  return String(text).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
-}
-
-function recoveryEmail({ name, link }) {
-  const safeLink = escapeHtml(link);
-  const text = [
-    `Hola${name ? " " + name : ""}:`,
-    "",
-    "Recibimos una solicitud para restablecer la contraseña de tu cuenta de MGYJ MARKET.",
-    `Abre este enlace para crear una contraseña nueva (vence en ${RECOVERY_MINUTES} minutos y sirve una sola vez):`,
-    "",
-    link,
-    "",
-    "Si no pediste este cambio, ignora este correo: tu contraseña no cambiará.",
-  ].join("\n");
-  // Mismos colores de la app (#1a2e5a → #2d7a3a).
-  const html = `<!doctype html><html><body style="margin:0;background:#f3f4f6;font-family:Arial,Helvetica,sans-serif;color:#1f2937">
-  <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="padding:32px 12px"><tr><td align="center">
-    <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width:520px;background:#ffffff;border-radius:16px;overflow:hidden;border:1px solid #e5e7eb">
-      <tr><td style="background:linear-gradient(90deg,#1a2e5a,#2d7a3a);background-color:#1a2e5a;padding:20px 28px;color:#ffffff;font-size:20px;font-weight:bold">MGYJ MARKET</td></tr>
-      <tr><td style="padding:28px">
-        <p style="margin:0 0 12px;font-size:16px">Hola${name ? " " + escapeHtml(name) : ""}:</p>
-        <p style="margin:0 0 20px;font-size:15px;line-height:1.5">Recibimos una solicitud para restablecer la contraseña de tu cuenta. Presiona el botón para crear una contraseña nueva.</p>
-        <p style="margin:0 0 24px;text-align:center">
-          <a href="${safeLink}" style="display:inline-block;background:#1a2e5a;color:#ffffff;text-decoration:none;padding:14px 28px;border-radius:12px;font-size:15px;font-weight:bold">Restablecer contraseña</a>
-        </p>
-        <p style="margin:0 0 8px;font-size:13px;color:#6b7280">El enlace vence en ${RECOVERY_MINUTES} minutos y sirve una sola vez. Si el botón no funciona, copia esta dirección en tu navegador:</p>
-        <p style="margin:0 0 20px;font-size:12px;word-break:break-all"><a href="${safeLink}" style="color:#1a2e5a">${safeLink}</a></p>
-        <p style="margin:0;font-size:13px;color:#6b7280">Si no pediste este cambio, ignora este correo: tu contraseña no cambiará.</p>
-      </td></tr>
-    </table>
-  </td></tr></table></body></html>`;
-  return { text, html };
-}
-
 // POST /forgot-password { email } — responde igual exista o no la cuenta.
 const forgotPassword = asyncHandler(async (req, res) => {
   const email = String(req.body?.email || "").trim().toLowerCase();
@@ -332,8 +339,7 @@ const forgotPassword = asyncHandler(async (req, res) => {
     const link = `${base}/reset-password?token=${token}`;
     try {
       if (mailer.isConfigured() && base) {
-        const { text, html } = recoveryEmail({ name: row.first_name, link });
-        await mailer.sendMail({ to: row.email, subject: "Restablece tu contraseña de MGYJ MARKET", text, html });
+        await require("../services/emails.service").passwordReset({ to: row.email, name: row.first_name, link, minutes: RECOVERY_MINUTES });
       } else if (process.env.NODE_ENV !== "production") {
         // Desarrollo sin SMTP: el enlace sale por la consola del servidor.
         console.log(`[recuperar-password] (SMTP sin configurar) enlace para ${row.email}: ${link}`);
@@ -384,4 +390,5 @@ const resetPassword = asyncHandler(async (req, res) => {
   res.json({ ok: true, sessionsClosed: true });
 });
 
-module.exports = { verifyPassword, register, login, me, updateMe, changePassword, deleteAccount, forgotPassword, validateResetToken, resetPassword };
+module.exports = {
+  loginSecondStep, verifyPassword, register, login, me, updateMe, changePassword, deleteAccount, forgotPassword, validateResetToken, resetPassword };

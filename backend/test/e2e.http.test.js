@@ -25,6 +25,11 @@ test("API de punta a punta", { skip: db.SKIP, timeout: 180000 }, async (t) => {
     SMTP_SECURE: "false",
     FRONTEND_URL,
     MAIL_FROM: "MGYJ MARKET <no-responder@test.local>",
+    // Llaves falsas de sandbox: el checkout se crea, la aprobación se simula.
+    WOMPI_ENV: "sandbox",
+    WOMPI_PUBLIC_KEY: "pub_test_e2e",
+    WOMPI_PRIVATE_KEY: "prv_test_e2e",
+    WOMPI_INTEGRITY_SECRET: "test_integrity_e2e",
   });
 
   const app = require("../src/app");
@@ -474,5 +479,174 @@ test("API de punta a punta", { skip: db.SKIP, timeout: 180000 }, async (t) => {
     const buyerToken = (await login(buyer.email, buyer.password, "10.4.0.1")).body.token;
     const r = await call("POST", `/products/${ids["iPhone 15"]}/reviews`, { token: buyerToken, body: { comment: "Muy bueno", rating: 5 } });
     assert.strictEqual(r.status, 403);
+  });
+
+  await t.test("compra → correos → vendedor despacha con guía → comprador lo ve", async () => {
+    const payments = require("../src/services/payment.service");
+    const { afterPaid } = require("../src/controllers/payment.controller");
+    const buyerTk = (await login(buyer.email, buyer.password, "10.8.0.1")).body.token;
+    const sellerTk = (await login(seller.email, seller.password, "10.8.0.2")).body.token;
+    const pid = ids["Audífonos Sony inalámbricos"];
+
+    assert.strictEqual((await call("PUT", "/cart/items", { token: buyerTk, body: { productId: pid, quantity: 1 } })).status, 200);
+    const co = await call("POST", "/payments/checkout", {
+      token: buyerTk,
+      body: { address: "Calle 10 # 5-20", city: "Medellín", region: "Antioquia", phone: "300 123 4567", paymentMethod: "online" },
+    });
+    assert.strictEqual(co.status, 201, JSON.stringify(co.body));
+    const [[ord]] = await pool.query("SELECT ord_phone, ord_region FROM orders WHERE ord_id = ?", [co.body.orderId]);
+    assert.strictEqual(ord.ord_phone, "300 123 4567");
+    assert.strictEqual(ord.ord_region, "Antioquia");
+
+    // Wompi aprueba (simulado): correo al comprador y al vendedor.
+    const before = sink.messages.length;
+    await afterPaid(await payments.processWompiTransaction({
+      id: `tx-${co.body.reference}`, reference: co.body.reference, status: "APPROVED",
+      amount_in_cents: co.body.amountInCents, currency: "COP", payment_method_type: "CARD",
+    }, "WEBHOOK"));
+    const m1 = await sink.next(before);
+    const m2 = await sink.next(before + 1);
+    const toBuyer = [m1, m2].find((m) => m.to.includes(buyer.email));
+    const toSeller = [m1, m2].find((m) => m.to.includes(seller.email));
+    assert.ok(toBuyer && toSeller, "llegan los dos correos");
+    assert.match(toBuyer.decoded, new RegExp(`#${co.body.orderId}`));
+    assert.match(toSeller.decoded, /Audífonos Sony/);
+
+    // Solo vendedores ven /sales; el vendedor ve el pedido con los datos de entrega.
+    assert.strictEqual((await call("GET", "/sales/orders", { token: buyerTk })).status, 403);
+    const sales = await call("GET", "/sales/orders", { token: sellerTk });
+    assert.strictEqual(sales.status, 200);
+    const sale = sales.body.orders.find((o) => Number(o.id) === Number(co.body.orderId));
+    assert.ok(sale, "el pedido aparece en Mis ventas");
+    assert.strictEqual(sale.phone, "300 123 4567");
+    assert.strictEqual(sale.region, "Antioquia");
+    assert.strictEqual(sale.shipment, null);
+
+    // Validaciones del despacho.
+    const ship = (body, tk = sellerTk) => call("POST", `/sales/orders/${co.body.orderId}/ship`, { token: tk, body });
+    assert.strictEqual((await ship({ carrier: "Inventada", trackingNumber: "1" })).status, 400);
+    assert.strictEqual((await ship({ carrier: "Servientrega", trackingNumber: "" })).status, 400);
+    const other = await mkUser("otrovende", "vendedor", "ClaveOtro123");
+    const otherTk = (await login(other.email, other.password, "10.8.0.3")).body.token;
+    assert.strictEqual((await ship({ carrier: "Servientrega", trackingNumber: "123" }, otherTk)).status, 404);
+
+    const b2 = sink.messages.length;
+    const ok = await ship({ carrier: "Servientrega", trackingNumber: "7001234567", note: "Llega en 2 días" });
+    assert.strictEqual(ok.status, 200, JSON.stringify(ok.body));
+    const shipped = await sink.next(b2);
+    assert.ok(shipped.to.includes(buyer.email));
+    assert.match(shipped.decoded, /7001234567/);
+
+    // Corregir la guía no duplica el envío.
+    assert.strictEqual((await ship({ carrier: "Coordinadora", trackingNumber: "C-99" })).status, 200);
+    const [[cnt]] = await pool.query("SELECT COUNT(*) AS n FROM order_shipments WHERE shp_order_id = ?", [co.body.orderId]);
+    assert.strictEqual(Number(cnt.n), 1);
+
+    // El comprador lo ve en Mis compras.
+    const mine = await call("GET", "/payments/orders", { token: buyerTk });
+    const o = mine.body.orders.find((x) => Number(x.id) === Number(co.body.orderId));
+    assert.strictEqual(o.shipments.length, 1);
+    assert.strictEqual(o.shipments[0].carrier, "Coordinadora");
+    assert.strictEqual(o.shipments[0].trackingNumber, "C-99");
+  });
+
+  await t.test("tiempo real: el mensaje llega al instante por SSE", async () => {
+    const sellerTk = (await login(seller.email, seller.password, "10.9.0.1")).body.token;
+    const buyerTk = (await login(buyer.email, buyer.password, "10.9.0.2")).body.token;
+    assert.strictEqual((await call("POST", "/realtime/ticket")).status, 401);
+    assert.strictEqual((await call("GET", "/realtime/stream?ticket=nada")).status, 401);
+
+    const { ticket } = (await call("POST", "/realtime/ticket", { token: sellerTk })).body;
+    const ctrl = new AbortController();
+    const res = await fetch(`${base}/realtime/stream?ticket=${ticket}`, { signal: ctrl.signal });
+    assert.strictEqual(res.status, 200);
+    assert.match(res.headers.get("content-type"), /text\/event-stream/);
+    // El ticket es de un solo uso.
+    assert.strictEqual((await call("GET", `/realtime/stream?ticket=${ticket}`)).status, 401);
+
+    const reader = res.body.getReader();
+    let buf = "";
+    const waitFor = async (re) => {
+      const limit = Date.now() + 5000;
+      while (!re.test(buf)) {
+        if (Date.now() > limit) throw new Error("no llegó el evento: " + buf);
+        const { value, done } = await reader.read();
+        if (done) break;
+        buf += Buffer.from(value).toString("utf8");
+      }
+    };
+    await waitFor(/event: ready/);
+
+    const conv = await call("POST", "/conversations/start", { token: buyerTk, body: { productId: ids["iPhone 14"] } });
+    const convId = conv.body.conversation?.id ?? conv.body.id ?? conv.body.conversationId;
+    assert.ok(convId, JSON.stringify(conv.body));
+    assert.strictEqual((await call("POST", `/conversations/${convId}/messages`, { token: buyerTk, body: { content: "¿Sigue disponible?" } })).status, 201);
+    await waitFor({ test: (b) => b.includes(`event: message\ndata: {"conversationId":${convId}}`) });
+    await waitFor(/event: notification/);
+    ctrl.abort();
+  });
+
+  await t.test("verificación en dos pasos para administradores", async () => {
+    const totp = require("../src/utils/totp");
+    const admin = await mkUser("jefe", "admin", "ClaveJefe1234");
+    const tk = (await login(admin.email, admin.password, "10.11.0.1")).body.token;
+    assert.strictEqual((await call("GET", "/auth/2fa", { token: tk })).body.enabled, false);
+
+    assert.strictEqual((await call("POST", "/auth/2fa/setup", { token: tk, body: { password: "mala" } })).status, 401);
+    const setup = await call("POST", "/auth/2fa/setup", { token: tk, body: { password: admin.password } });
+    assert.strictEqual(setup.status, 200);
+    assert.match(setup.body.qr, /^data:image\/png;base64,/);
+    assert.match(setup.body.otpauthUrl, /^otpauth:\/\/totp\//);
+    const secret = setup.body.secret;
+    // En la base el secreto está cifrado.
+    const [[acc]] = await pool.query("SELECT acce_totp_secret FROM accesses WHERE acce_user_id = ?", [admin.id]);
+    assert.ok(!acc.acce_totp_secret.includes(secret));
+
+    assert.strictEqual((await call("POST", "/auth/2fa/enable", { token: tk, body: { code: "000000" } })).status, 400);
+    const step = totp.currentStep();
+    const en = await call("POST", "/auth/2fa/enable", { token: tk, body: { code: totp.codeAt(secret, step) } });
+    assert.strictEqual(en.status, 200);
+    assert.strictEqual(en.body.recoveryCodes.length, 8);
+
+    // Login: la contraseña sola ya no entrega sesión.
+    const first = await login(admin.email, admin.password, "10.11.0.1");
+    assert.strictEqual(first.status, 200);
+    assert.strictEqual(first.body.twoFactorRequired, true);
+    assert.ok(!first.body.token);
+    // El token intermedio no sirve como sesión.
+    assert.strictEqual((await call("GET", "/auth/me", { token: first.body.challenge })).status, 401);
+    const second = (code) => call("POST", "/auth/login/2fa", { body: { challenge: first.body.challenge, code }, ip: "10.11.0.1" });
+    // El código usado para activar no se puede reutilizar.
+    assert.strictEqual((await second(totp.codeAt(secret, step))).status, 401);
+    const ok = await second(totp.codeAt(secret, step + 1));
+    assert.strictEqual(ok.status, 200);
+    assert.ok(ok.body.token);
+    assert.strictEqual((await call("GET", "/auth/me", { token: ok.body.token })).status, 200);
+
+    // Código de respaldo: sirve una sola vez.
+    const rc = en.body.recoveryCodes[0];
+    assert.strictEqual((await second(rc)).status, 200);
+    assert.strictEqual((await second(rc)).status, 401);
+    assert.strictEqual((await call("GET", "/auth/2fa", { token: ok.body.token })).body.recoveryCodesLeft, 7);
+
+    // ADMIN_REQUIRE_2FA: un admin sin 2FA no entra al panel.
+    const other = await mkUser("jefe2", "admin", "ClaveJefe1234");
+    const otk = (await login(other.email, other.password, "10.11.0.2")).body.token;
+    process.env.ADMIN_REQUIRE_2FA = "true";
+    try {
+      const blocked = await call("GET", "/admin/overview", { token: otk });
+      assert.strictEqual(blocked.status, 403);
+      assert.strictEqual(blocked.body.code, "2FA_REQUIRED");
+      assert.strictEqual((await call("GET", "/admin/overview", { token: ok.body.token })).status, 200);
+      assert.strictEqual((await call("POST", "/auth/2fa/disable", { token: ok.body.token, body: { password: admin.password, code: en.body.recoveryCodes[1] } })).status, 403);
+    } finally {
+      delete process.env.ADMIN_REQUIRE_2FA;
+    }
+
+    // Desactivar: contraseña + código.
+    assert.strictEqual((await call("POST", "/auth/2fa/disable", { token: ok.body.token, body: { password: admin.password, code: "123456" } })).status, 400);
+    assert.strictEqual((await call("POST", "/auth/2fa/disable", { token: ok.body.token, body: { password: admin.password, code: en.body.recoveryCodes[1] } })).status, 200);
+    const plain = await login(admin.email, admin.password, "10.11.0.1");
+    assert.ok(plain.body.token);
   });
 });

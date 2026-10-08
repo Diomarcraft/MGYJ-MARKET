@@ -16,6 +16,8 @@ async function requireAuth(req, res, next) {
   } catch (err) {
     return res.status(401).json({ error: "Token inválido o expirado" });
   }
+  // El token intermedio de la verificación en dos pasos NO es una sesión.
+  if (payload.purpose) return res.status(401).json({ error: "Token inválido o expirado" });
 
   // Un fallo de la base de datos NO es un token inválido: sale como 500
   // (si saliera 401, el navegador cerraría la sesión del usuario).

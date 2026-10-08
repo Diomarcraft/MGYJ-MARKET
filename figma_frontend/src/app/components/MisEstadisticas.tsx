@@ -3,6 +3,7 @@ import { ArrowLeft, Package, ShoppingBag, MessageSquare, Star, Eye, TrendingUp }
 import { useState, useEffect } from "react";
 import { api } from "../../lib/api";
 import { useUser } from "../context/UserContext";
+import { BarraPagina } from "./BarraPagina";
 
 interface MisEstadisticasProps {
   onNavigate: (view: string) => void;
@@ -56,7 +57,8 @@ export function MisEstadisticas({ onNavigate }: MisEstadisticasProps) {
   ];
 
   return (
-    <div className="size-full bg-background overflow-auto">
+    <div className="size-full bg-[#f6f7fb] overflow-auto">
+      <BarraPagina onNavigate={onNavigate} />
       <div className="max-w-4xl mx-auto px-4 py-8">
         <div className="flex items-center gap-4 mb-8">
           <button aria-label="Volver" onClick={() => onNavigate("dashboard")} className="p-2 hover:bg-muted rounded-lg transition-colors">

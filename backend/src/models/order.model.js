@@ -1,7 +1,7 @@
 const pool = require("../config/database");
 const stock = require("../services/stock.service");
 
-async function createOrderTx({ buyerId, items, subtotal, shipping, total, amountInCents, paymentMethod, address, city, reference, status = "PENDING" }) {
+async function createOrderTx({ buyerId, items, subtotal, shipping, total, amountInCents, paymentMethod, address, city, phone = null, region = null, reference, status = "PENDING" }) {
   const conn = await pool.getConnection();
   try {
     await conn.beginTransaction();
@@ -9,9 +9,9 @@ async function createOrderTx({ buyerId, items, subtotal, shipping, total, amount
     const [result] = await conn.query(
       `INSERT INTO orders
         (ord_buyer_id, ord_status, ord_subtotal, ord_shipping, ord_total, ord_amount_in_cents,
-         ord_stock_reserved, ord_payment_method, ord_address, ord_city, ord_wompi_reference)
-       VALUES (?, ?, ?, ?, ?, ?, 1, ?, ?, ?, ?)`,
-      [buyerId, status, subtotal, shipping, total, amountInCents, paymentMethod, address, city, reference]
+         ord_stock_reserved, ord_payment_method, ord_address, ord_city, ord_phone, ord_region, ord_wompi_reference)
+       VALUES (?, ?, ?, ?, ?, ?, 1, ?, ?, ?, ?, ?, ?)`,
+      [buyerId, status, subtotal, shipping, total, amountInCents, paymentMethod, address, city, phone, region, reference]
     );
     const orderId = result.insertId;
 
@@ -48,6 +48,8 @@ function rowToOrder(row) {
     paymentMethod: row.ord_payment_method,
     address: row.ord_address,
     city: row.ord_city,
+    phone: row.ord_phone || "",
+    region: row.ord_region || "",
     createdAt: row.ord_created_at,
     paidAt: row.ord_paid_at || null,
     deliveredAt: row.ord_delivered_at || null,
@@ -111,4 +113,26 @@ async function listByBuyer(buyerId, limit = 50) {
   }));
 }
 
-module.exports = { createOrderTx, rowToOrder, findByReference, findById, getItemsForNotification, markStatus, listByBuyer };
+// Envíos de un conjunto de pedidos: { [orderId]: [{ sellerId, carrier, trackingNumber, note, shippedAt }] }
+async function shipmentsForOrders(orderIds) {
+  if (!orderIds.length) return {};
+  const [rows] = await pool.query(
+    `SELECT shp_order_id, shp_seller_id, shp_carrier, shp_tracking_number, shp_note, shp_shipped_at
+     FROM order_shipments WHERE shp_order_id IN (?)`,
+    [orderIds]
+  );
+  const map = {};
+  for (const r of rows) {
+    (map[r.shp_order_id] = map[r.shp_order_id] || []).push({
+      sellerId: String(r.shp_seller_id),
+      carrier: r.shp_carrier,
+      trackingNumber: r.shp_tracking_number || "",
+      note: r.shp_note || "",
+      shippedAt: r.shp_shipped_at,
+    });
+  }
+  return map;
+}
+
+module.exports = {
+  shipmentsForOrders, createOrderTx, rowToOrder, findByReference, findById, getItemsForNotification, markStatus, listByBuyer };

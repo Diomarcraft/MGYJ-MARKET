@@ -1,7 +1,7 @@
 import { motion } from "motion/react";
 import {
   Search, Plus, ShoppingBag, MessageCircle, Bell, User, LogOut, ShoppingCart, LayoutDashboard,
-  BarChart2, Wallet, Heart, ChevronDown, Package,
+  BarChart2, Wallet, Heart, ChevronDown, Package, Truck,
 } from "lucide-react";
 import { useState, useEffect } from "react";
 import { useUser } from "../context/UserContext";
@@ -13,6 +13,7 @@ import {
   DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger,
 } from "./ui/dropdown-menu";
 import { api } from "../../lib/api";
+import { alRecibir } from "../../lib/tiempoReal";
 import mgyjLogo from "@/imports/logo-mgyj.png";
 
 interface DashboardProps {
@@ -53,7 +54,8 @@ export function Dashboard({ onNavigate, onLogout, userRole }: DashboardProps) {
     };
     load();
     const interval = setInterval(load, 10000);
-    return () => { cancelled = true; clearInterval(interval); };
+    const off = alRecibir(() => load());
+    return () => { cancelled = true; clearInterval(interval); off(); };
   }, [currentUser?.id]);
 
   const firstName = (currentUser?.firstName || currentUser?.nombre || "").split(" ")[0];
@@ -160,6 +162,7 @@ export function Dashboard({ onNavigate, onLogout, userRole }: DashboardProps) {
                   <DropdownMenuItem onSelect={() => onNavigate("perfil")}><User className="w-4 h-4" aria-hidden="true" /> Mi perfil</DropdownMenuItem>
                   <DropdownMenuItem onSelect={() => onNavigate("favoritos")}><Heart className="w-4 h-4" aria-hidden="true" /> Favoritos</DropdownMenuItem>
                   {canBuy && <DropdownMenuItem onSelect={() => onNavigate("mis-compras")}><ShoppingBag className="w-4 h-4" aria-hidden="true" /> Mis compras</DropdownMenuItem>}
+                  {isSeller && <DropdownMenuItem onSelect={() => onNavigate("mis-ventas")}><Truck className="w-4 h-4" aria-hidden="true" /> Mis ventas y envíos</DropdownMenuItem>}
                   {isSeller && <DropdownMenuItem onSelect={() => onNavigate("mis-productos")}><Package className="w-4 h-4" aria-hidden="true" /> Mis productos</DropdownMenuItem>}
                   {isSeller && <DropdownMenuItem onSelect={() => onNavigate("publicar-producto")}><Plus className="w-4 h-4" aria-hidden="true" /> Publicar producto</DropdownMenuItem>}
                   {isSeller && <DropdownMenuItem onSelect={() => onNavigate("billetera")}><Wallet className="w-4 h-4" aria-hidden="true" /> Mi billetera</DropdownMenuItem>}
@@ -191,6 +194,9 @@ export function Dashboard({ onNavigate, onLogout, userRole }: DashboardProps) {
               <>
                 <button onClick={() => onNavigate("publicar-producto")} className="flex items-center gap-2 px-4 py-2.5 bg-white text-[#1a2e5a] text-sm font-semibold rounded-xl shadow hover:shadow-md transition-all">
                   <Plus className="w-4 h-4" aria-hidden="true" /> Publicar producto
+                </button>
+                <button onClick={() => onNavigate("mis-ventas")} className="flex items-center gap-2 px-4 py-2.5 border-2 border-white/70 text-white text-sm font-semibold rounded-xl hover:bg-white/10 transition-colors">
+                  <Truck className="w-4 h-4" aria-hidden="true" /> Mis ventas
                 </button>
                 <button onClick={() => onNavigate("billetera")} className="flex items-center gap-2 px-4 py-2.5 border-2 border-white/70 text-white text-sm font-semibold rounded-xl hover:bg-white/10 transition-colors">
                   <Wallet className="w-4 h-4" aria-hidden="true" /> Mi billetera

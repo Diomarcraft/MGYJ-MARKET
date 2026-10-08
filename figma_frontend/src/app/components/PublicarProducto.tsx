@@ -5,6 +5,7 @@ import { useProducts } from "../context/ProductContext";
 import { useUser } from "../context/UserContext";
 import { api } from "../../lib/api";
 import { EspecificacionesEditor, validateSpecs, emptySpec, type Spec } from "./EspecificacionesTecnicas";
+import { optimizarImagen } from "../../lib/imagenes";
 
 interface PublicarProductoProps {
   onNavigate: (view: string) => void;
@@ -57,14 +58,7 @@ export function PublicarProducto({ onNavigate }: PublicarProductoProps) {
     const remaining = 5 - imagenes.length;
     const toProcess = Array.from(files).slice(0, remaining);
     toProcess.forEach((file) => {
-      const reader = new FileReader();
-      reader.onload = (ev) => {
-        const result = ev.target?.result;
-        if (typeof result === "string") {
-          setImagenes((prev) => [...prev, result]);
-        }
-      };
-      reader.readAsDataURL(file);
+      optimizarImagen(file).then((result) => setImagenes((prev) => (prev.length >= 5 ? prev : [...prev, result])));
     });
   };
 

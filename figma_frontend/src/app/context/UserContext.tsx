@@ -63,7 +63,9 @@ interface UserContextType {
   currentUser: User | null;
   loading: boolean;
   // true si entró; si no, el mensaje del servidor (clave incorrecta, bloqueo temporal…).
-  login: (email: string, password: string, remember?: boolean) => Promise<true | string>;
+  /** true = sesión iniciada; string = error; { challenge } = falta el código de dos pasos. */
+  login: (email: string, password: string, remember?: boolean) => Promise<true | string | { challenge: string }>;
+  loginSecondStep: (challenge: string, code: string, remember?: boolean) => Promise<true | string>;
   register: (user: RegisterInput) => Promise<RegisterResult>;
   logout: () => Promise<void>;
   updateProfile: (updates: Partial<User>) => Promise<void>;
@@ -115,14 +117,27 @@ export function UserProvider({ children }: { children: ReactNode }) {
     init();
   }, []);
 
-  const login = async (email: string, password: string, remember = false): Promise<true | string> => {
+  const login = async (email: string, password: string, remember = false): Promise<true | string | { challenge: string }> => {
     try {
-      const { token, user } = await api.post<{ token: string; user: User }>("/auth/login", { email, password });
+      const resp = await api.post<{ token: string; user: User; twoFactorRequired?: boolean; challenge?: string }>("/auth/login", { email, password });
+      if (resp.twoFactorRequired && resp.challenge) return { challenge: resp.challenge };
+      const { token, user } = resp;
       setToken(token, undefined, remember);
       setCurrentUser(user);
       return true;
     } catch (err) {
       console.error("login error:", err instanceof ApiError ? err.message : err);
+      return err instanceof ApiError ? err.message : "No hay conexión con el servidor.";
+    }
+  };
+
+  const loginSecondStep = async (challenge: string, code: string, remember = false): Promise<true | string> => {
+    try {
+      const { token, user } = await api.post<{ token: string; user: User }>("/auth/login/2fa", { challenge, code });
+      setToken(token, undefined, remember);
+      setCurrentUser(user);
+      return true;
+    } catch (err) {
       return err instanceof ApiError ? err.message : "No hay conexión con el servidor.";
     }
   };
@@ -208,7 +223,7 @@ export function UserProvider({ children }: { children: ReactNode }) {
   return (
     <UserContext.Provider value={{
       currentUser, loading,
-      login, register, logout,
+      login, loginSecondStep, register, logout,
       updateProfile, deleteAccount, sendPasswordReset,
     }}>
       {children}

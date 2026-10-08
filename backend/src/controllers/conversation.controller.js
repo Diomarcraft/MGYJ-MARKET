@@ -5,6 +5,7 @@ const notificationModel = require("../models/notification.model");
 const userModel = require("../models/user.model");
 const productModel = require("../models/product.model");
 const imageStore = require("../utils/imageStore");
+const realtime = require("../services/realtime.service");
 
 const MAX_TEXT = 2000;        // caracteres de un mensaje de texto
 const MAX_FILE_CHARS = 60000; // adjunto "__FILE__:" (la columna es TEXT, unos 64 KB)
@@ -104,6 +105,7 @@ const sendMessage = asyncHandler(async (req, res) => {
 
   const otherId = await conversationModel.otherParticipant(convId, req.userId);
   if (otherId) {
+    realtime.publish(otherId, "message", { conversationId: Number(convId) });
     const sender = userModel.rowToUser(req.userRow);
     const preview = messageModel.isImageContent(content) ? "[Imagen]" : content.startsWith("__FILE__:") ? "[Archivo]" : content.slice(0, 60);
     await notificationModel.create({ userId: otherId, title: "Nuevo mensaje", content: `${sender.nombre}: ${preview}` });

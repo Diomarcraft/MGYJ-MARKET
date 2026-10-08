@@ -4,6 +4,9 @@ import { useState, useEffect } from "react";
 import { useUser } from "../context/UserContext";
 import { api, ApiError } from "../../lib/api";
 import { useColombia } from "../data/colombia";
+import { optimizarImagen } from "../../lib/imagenes";
+import { DosPasos } from "./DosPasos";
+import { BarraPagina } from "./BarraPagina";
 
 interface PerfilProps {
   onNavigate: (view: string) => void;
@@ -114,13 +117,10 @@ export function Perfil({ onNavigate, userRole }: PerfilProps) {
   const handleImageUpload = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (file) {
-      const reader = new FileReader();
-      reader.onloadend = async () => {
-        const imageData = reader.result as string;
+      optimizarImagen(file, { maxLado: 512 }).then(async (imageData) => {
         setProfileImage(imageData);
         await updateProfile({ profileImage: imageData });
-      };
-      reader.readAsDataURL(file);
+      });
     }
   };
 
@@ -220,7 +220,8 @@ export function Perfil({ onNavigate, userRole }: PerfilProps) {
   };
 
   return (
-    <div className="size-full bg-background overflow-auto">
+    <div className="size-full bg-[#f6f7fb] overflow-auto">
+      <BarraPagina onNavigate={onNavigate} />
       <div className="max-w-4xl mx-auto px-4 py-8">
         {/* Header */}
         <div className="flex items-center gap-4 mb-8">
@@ -624,6 +625,8 @@ export function Perfil({ onNavigate, userRole }: PerfilProps) {
           </motion.button>
           )}
         </motion.div>
+
+        <DosPasos destacado={userRole === "admin"} />
 
         {/* Zona peligrosa */}
         <motion.div

@@ -9,7 +9,7 @@ const fs = require("fs");
 const path = require("path");
 const mysql = require("mysql2/promise");
 
-const FILES = ["10_sesiones_login_contraentrega.sql", "11_textos_consentimientos.sql", "12_ubicacion_usuarios.sql", "13_favoritos.sql"];
+const FILES = ["10_sesiones_login_contraentrega.sql", "11_textos_consentimientos.sql", "12_ubicacion_usuarios.sql", "13_favoritos.sql", "14_envios.sql", "15_dos_pasos.sql"];
 
 async function run(database = process.env.DB_NAME || "mgyj_market") {
   const conn = await mysql.createConnection({

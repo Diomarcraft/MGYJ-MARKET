@@ -3,6 +3,7 @@ import { ArrowLeft, Upload, X } from "lucide-react";
 import { useState } from "react";
 import { useProducts, useProduct, type Producto } from "../context/ProductContext";
 import { EspecificacionesEditor, validateSpecs, emptySpec, type Spec } from "./EspecificacionesTecnicas";
+import { optimizarImagen } from "../../lib/imagenes";
 
 interface EditarProductoProps {
   onNavigate: (view: string) => void;
@@ -75,14 +76,7 @@ function EditarProductoForm({ onNavigate, producto }: { onNavigate: (view: strin
     Array.from(files)
       .slice(0, remaining)
       .forEach((file) => {
-        const reader = new FileReader();
-        reader.onload = (ev) => {
-          const result = ev.target?.result;
-          if (typeof result === "string") {
-            setImagenes((prev) => [...prev, result]);
-          }
-        };
-        reader.readAsDataURL(file);
+        optimizarImagen(file).then((result) => setImagenes((prev) => (prev.length >= 5 ? prev : [...prev, result])));
       });
   };
 

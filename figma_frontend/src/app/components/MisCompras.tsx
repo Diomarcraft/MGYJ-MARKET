@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
-import { ArrowLeft, PackageCheck, ShoppingBag, Star, AlertTriangle } from "lucide-react";
+import { ArrowLeft, PackageCheck, ShoppingBag, Star, AlertTriangle, Truck, Copy } from "lucide-react";
 import { api, ApiError } from "../../lib/api";
+import { BarraPagina } from "./BarraPagina";
 
 interface MisComprasProps {
   onNavigate: (view: string) => void;
@@ -17,6 +18,7 @@ interface Order {
   deliveredAt: string | null;
   items: { productId: number; name: string; quantity: number; unitPrice: number }[];
   sellers: { id: number; name: string; rated: boolean; score: number | null }[];
+  shipments?: { sellerId: string; carrier: string; trackingNumber: string; note: string; shippedAt: string }[];
   claim: {
     id: number;
     reasonLabel: string;
@@ -43,6 +45,16 @@ const CLAIM_STATUS: Record<string, { text: string; cls: string }> = {
   CANCELLED: { text: "Retiraste este reclamo.", cls: "bg-muted border-border text-muted-foreground" },
 };
 
+// Grupos de "Mis compras": los intentos de pago abandonados no deben
+// tapar los pedidos que sí están en camino.
+const pagada = (o: Order) => o.status === "PAID" || o.status === "COD_PENDING";
+const FILTROS: { id: string; label: string; test: (o: Order) => boolean }[] = [
+  { id: "curso", label: "En curso", test: (o) => pagada(o) && !o.deliveredAt },
+  { id: "entregadas", label: "Entregadas", test: (o) => !!o.deliveredAt },
+  { id: "sin-pagar", label: "Sin pagar o canceladas", test: (o) => !pagada(o) && !o.deliveredAt },
+  { id: "todas", label: "Todas", test: () => true },
+];
+
 const cop = (n: number) => `$${Number(n || 0).toLocaleString("es-CO")} COP`;
 
 const STATUS_LABEL: Record<string, { text: string; cls: string }> = {
@@ -51,7 +63,7 @@ const STATUS_LABEL: Record<string, { text: string; cls: string }> = {
   COD_PENDING: { text: "Contraentrega", cls: "bg-blue-100 text-blue-700" },
   DECLINED: { text: "Pago rechazado", cls: "bg-red-100 text-red-700" },
   CANCELLED: { text: "Cancelado", cls: "bg-red-100 text-red-700" },
-  REVIEW: { text: "En revision", cls: "bg-orange-100 text-orange-700" },
+  REVIEW: { text: "En revisión", cls: "bg-orange-100 text-orange-700" },
   EXPIRED: { text: "Pago no completado", cls: "bg-muted text-muted-foreground" },
   REFUNDED: { text: "Reembolsado", cls: "bg-purple-100 text-purple-700" },
 };
@@ -60,6 +72,10 @@ const STATUS_LABEL: Record<string, { text: string; cls: string }> = {
 // libera el dinero al vendedor; el backend decide si procede.
 export function MisCompras({ onNavigate }: MisComprasProps) {
   const [orders, setOrders] = useState<Order[]>([]);
+  const [filtroElegido, setFiltro] = useState<string | null>(null);
+  // Por defecto: "En curso" si hay pedidos en camino; si no, todas.
+  const filtro = filtroElegido ?? (orders.some(FILTROS[0].test) ? "curso" : "todas");
+  const visibles = orders.filter((FILTROS.find((f) => f.id === filtro) ?? FILTROS[3]).test);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [confirmId, setConfirmId] = useState<number | null>(null);
@@ -139,14 +155,39 @@ export function MisCompras({ onNavigate }: MisComprasProps) {
   };
 
   return (
-    <div className="size-full bg-background overflow-auto">
+    <div className="size-full bg-[#f6f7fb] overflow-auto">
+      <BarraPagina onNavigate={onNavigate} />
       <div className="max-w-3xl mx-auto px-4 py-8">
         <div className="flex items-center gap-4 mb-6">
           <button aria-label="Volver" onClick={() => onNavigate("dashboard")} className="p-2 hover:bg-muted rounded-lg transition-colors">
             <ArrowLeft className="w-6 h-6" />
           </button>
-          <h1 className="text-foreground text-xl font-bold">Mis compras</h1>
+          <div>
+            <h1 className="text-foreground text-xl font-bold">Mis compras</h1>
+            <p className="text-sm text-muted-foreground">Sigue tus pedidos, confirma la entrega y califica al vendedor</p>
+          </div>
         </div>
+
+        {!loading && orders.length > 0 && (
+          <div className="flex flex-wrap gap-2 mb-5" role="tablist" aria-label="Filtrar compras">
+            {FILTROS.map((f) => {
+              const n = orders.filter(f.test).length;
+              return (
+                <button
+                  key={f.id}
+                  role="tab"
+                  aria-selected={filtro === f.id}
+                  onClick={() => setFiltro(f.id)}
+                  className={`px-4 py-2 rounded-full text-sm font-medium border transition-all ${
+                    filtro === f.id ? "bg-[#1a2e5a] text-white border-[#1a2e5a] shadow-md" : "bg-white border-border hover:bg-[#1a2e5a]/5"
+                  }`}
+                >
+                  {f.label} <span className={filtro === f.id ? "text-white/80" : "text-muted-foreground"}>({n})</span>
+                </button>
+              );
+            })}
+          </div>
+        )}
 
         {error && (
           <div className="mb-4 p-3 bg-red-50 border border-red-200 rounded-lg text-sm text-red-700">{error}</div>
@@ -157,11 +198,14 @@ export function MisCompras({ onNavigate }: MisComprasProps) {
         ) : orders.length === 0 ? (
           <div className="text-center text-muted-foreground py-12">
             <ShoppingBag className="w-10 h-10 mx-auto mb-3 opacity-40" />
-            Aun no has hecho ninguna compra.
+            Aún no has hecho ninguna compra.
           </div>
         ) : (
           <div className="space-y-4">
-            {orders.map((o) => {
+            {visibles.length === 0 && (
+              <p className="text-center text-sm text-muted-foreground bg-white border border-dashed border-border rounded-2xl py-10">No hay compras en este grupo.</p>
+            )}
+            {visibles.map((o) => {
               const label = STATUS_LABEL[o.status] || { text: o.status, cls: "bg-muted text-muted-foreground" };
               const openClaim = o.claim?.status === "OPEN";
               const canConfirm = (o.status === "PAID" || o.status === "COD_PENDING") && !o.deliveredAt && !openClaim;
@@ -177,7 +221,7 @@ export function MisCompras({ onNavigate }: MisComprasProps) {
                       <p className="text-xs text-muted-foreground">{new Date(o.createdAt).toLocaleString("es-CO")}</p>
                     </div>
                     <span className={`px-2 py-1 rounded-full text-xs font-medium ${o.deliveredAt ? "bg-green-100 text-green-700" : label.cls}`}>
-                      {o.deliveredAt ? "Entregado" : label.text}
+                      {o.deliveredAt ? "Entregado" : (o.shipments ?? []).length && (o.status === "PAID" || o.status === "COD_PENDING") ? "Enviado" : label.text}
                     </span>
                   </div>
 
@@ -190,10 +234,51 @@ export function MisCompras({ onNavigate }: MisComprasProps) {
                     ))}
                   </ul>
 
+                  {/* Seguimiento del envío (uno por vendedor) */}
+                  {(o.status === "PAID" || o.status === "COD_PENDING") && !o.deliveredAt && (
+                    <div className="mb-3 space-y-2">
+                      {(o.shipments ?? []).length === 0 ? (
+                        <p className="flex items-center gap-2 text-xs text-muted-foreground bg-muted/60 rounded-lg px-3 py-2">
+                          <Truck className="w-4 h-4 flex-shrink-0" aria-hidden="true" />
+                          El vendedor está preparando tu pedido. Te avisaremos cuando lo envíe.
+                        </p>
+                      ) : (
+                        (o.shipments ?? []).map((sh) => {
+                          const seller = o.sellers.find((sl) => String(sl.id) === sh.sellerId);
+                          return (
+                            <div key={sh.sellerId} className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs bg-[#2d7a3a]/5 border border-[#2d7a3a]/20 rounded-lg px-3 py-2">
+                              <span className="flex items-center gap-1.5 font-semibold text-[#2d7a3a]">
+                                <Truck className="w-4 h-4" aria-hidden="true" /> Enviado
+                              </span>
+                              <span className="text-foreground">
+                                {seller ? `${seller.name} · ` : ""}{sh.carrier}
+                                {sh.trackingNumber && <> · Guía <strong>{sh.trackingNumber}</strong></>}
+                              </span>
+                              {sh.trackingNumber && (
+                                <button
+                                  type="button"
+                                  onClick={() => navigator.clipboard?.writeText(sh.trackingNumber)}
+                                  className="flex items-center gap-1 text-[#1a2e5a] hover:underline"
+                                  aria-label={`Copiar número de guía ${sh.trackingNumber}`}
+                                >
+                                  <Copy className="w-3 h-3" aria-hidden="true" /> Copiar
+                                </button>
+                              )}
+                              <span className="text-muted-foreground ml-auto">
+                                {new Date(String(sh.shippedAt).replace(" ", "T")).toLocaleDateString("es-CO")}
+                              </span>
+                              {sh.note && <span className="w-full text-muted-foreground">{sh.note}</span>}
+                            </div>
+                          );
+                        })
+                      )}
+                    </div>
+                  )}
+
                   <div className="flex items-center justify-between gap-3 pt-3 border-t border-border">
                     <p className="text-sm">
                       Total <strong>{cop(o.total)}</strong>
-                      <span className="text-muted-foreground"> (envio {cop(o.shipping)})</span>
+                      <span className="text-muted-foreground"> (envío {cop(o.shipping)})</span>
                     </p>
                     {o.deliveredAt ? (
                       <span className="text-xs text-muted-foreground">
@@ -205,7 +290,7 @@ export function MisCompras({ onNavigate }: MisComprasProps) {
                           onClick={() => confirmDelivery(o.id)}
                           className="px-3 py-1.5 text-xs bg-[#2d7a3a] text-white rounded-lg font-medium"
                         >
-                          Si, ya lo recibi
+                          Sí, ya lo recibí
                         </button>
                         <button onClick={() => setConfirmId(null)} className="px-3 py-1.5 text-xs bg-muted rounded-lg">
                           Cancelar

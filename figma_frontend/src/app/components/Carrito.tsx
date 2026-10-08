@@ -3,6 +3,7 @@ import { ArrowLeft, ShoppingCart, Trash2, Plus, Minus, ShoppingBag } from "lucid
 import { useEffect, useState } from "react";
 import { useCart } from "../context/CartContext";
 import { api } from "../../lib/api";
+import { BarraPagina } from "./BarraPagina";
 
 interface CarritoProps {
   onNavigate: (view: string) => void;
@@ -17,7 +18,8 @@ export function Carrito({ onNavigate }: CarritoProps) {
   }, []);
 
   return (
-    <div className="size-full bg-background overflow-auto">
+    <div className="size-full bg-[#f6f7fb] overflow-auto">
+      <BarraPagina onNavigate={onNavigate} />
       <div className="max-w-4xl mx-auto px-4 py-8">
         {/* Header */}
         <div className="flex items-center gap-4 mb-8">

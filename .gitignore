@@ -12,6 +12,9 @@ backend/uploads/*
 backend/uploads/products/*
 !backend/uploads/products/.gitkeep
 
+# Copias de seguridad (contienen datos personales)
+backend/backups/
+
 *.log
 .DS_Store
 Thumbs.db

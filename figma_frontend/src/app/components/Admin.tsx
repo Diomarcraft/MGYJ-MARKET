@@ -3,6 +3,7 @@ import { ArrowLeft, Users, Package, BarChart3, Ban, Trash2, FileText, Edit2, Che
 import { useState, useEffect } from "react";
 import { api, ApiError } from "../../lib/api";
 import { useProducts } from "../context/ProductContext";
+import { BarraPagina } from "./BarraPagina";
 
 interface AdminProps {
   onNavigate: (view: string) => void;
@@ -201,6 +202,7 @@ export function Admin({ onNavigate }: AdminProps) {
   const [confirmDeleteId, setConfirmDeleteId] = useState<number | null>(null);
   const [confirmBlockId, setConfirmBlockId] = useState<string | null>(null);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [need2fa, setNeed2fa] = useState(false);
 
   const loadData = async () => {
     setLoading(true);
@@ -211,6 +213,7 @@ export function Admin({ onNavigate }: AdminProps) {
       setProductos(fetchedProductos);
       setStats(fetchedStats);
     } catch (err) {
+      if (err instanceof ApiError && err.code === "2FA_REQUIRED") setNeed2fa(true);
       setErrorMsg(err instanceof ApiError ? err.message : "No se pudieron cargar los datos de administración.");
     } finally {
       setLoading(false);
@@ -269,8 +272,26 @@ export function Admin({ onNavigate }: AdminProps) {
       activeTab === tab ? "bg-[#1a2e5a] text-white shadow-md" : "bg-white hover:bg-muted border border-border"
     }`;
 
+  if (need2fa) {
+    return (
+      <div className="size-full bg-[#f6f7fb] overflow-auto">
+        <main className="max-w-xl mx-auto px-4 py-16 text-center">
+          <div className="bg-white rounded-2xl shadow-sm border border-amber-300 p-8">
+            <h1 className="text-foreground mb-3">Activa la verificación en dos pasos</h1>
+            <p className="text-sm text-muted-foreground mb-6">
+              Por seguridad, el panel de administración solo se abre con la verificación en dos pasos activa.
+              Actívala en tu perfil con una app como Google Authenticator; toma un minuto.
+            </p>
+            <button onClick={() => onNavigate("perfil")} className="px-5 py-3 rounded-xl bg-[#1a2e5a] text-white hover:bg-[#243d75]">Ir a mi perfil</button>
+          </div>
+        </main>
+      </div>
+    );
+  }
+
   return (
-    <div className="size-full bg-background overflow-auto">
+    <div className="size-full bg-[#f6f7fb] overflow-auto">
+      <BarraPagina onNavigate={onNavigate} />
       <div className="max-w-7xl mx-auto px-4 py-8">
 
         {/* Header */}
@@ -280,7 +301,7 @@ export function Admin({ onNavigate }: AdminProps) {
               <ArrowLeft className="w-6 h-6" />
             </button>
             <div>
-              <h1 className="text-foreground text-xl font-bold">Panel de Administracion</h1>
+              <h1 className="text-foreground text-xl font-bold">Panel de administración</h1>
               <p className="text-sm text-muted-foreground">MGYJ MARKET</p>
             </div>
           </div>

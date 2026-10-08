@@ -1,7 +1,9 @@
-import { useState, useEffect, useRef } from "react";
+import { useState, useEffect, useRef, useCallback } from "react";
+import { viewToPath, pathToView, requiresAuth, viewTitle } from "./rutas";
 import { motion, AnimatePresence } from "motion/react";
-import { Mail, Lock, Eye, EyeOff, User, Phone, ArrowLeft, Bell, MessageCircle, ShoppingBag, X } from "lucide-react";
+import { Mail, Lock, Eye, EyeOff, User, Phone, ArrowLeft, Bell, MessageCircle, ShoppingBag, X, ShieldCheck } from "lucide-react";
 import { api } from "../lib/api";
+import { iniciarTiempoReal, detenerTiempoReal, alRecibir } from "../lib/tiempoReal";
 import { Dashboard } from "./components/Dashboard";
 import { PublicarProducto } from "./components/PublicarProducto";
 import { Perfil } from "./components/Perfil";
@@ -27,6 +29,7 @@ import { UserProvider, useUser } from "./context/UserContext";
 import { CartProvider } from "./context/CartContext";
 import { FavoritesProvider } from "./context/FavoritesContext";
 import { Favoritos } from "./components/Favoritos";
+import { MisVentas } from "./components/MisVentas";
 import { ProductProvider } from "./context/ProductContext";
 import mgyjLogo from "@/imports/logo-mgyj.png";
 
@@ -113,8 +116,12 @@ function ToastSystem() {
     };
 
     init();
-    const interval = setInterval(poll, 5000);
-    return () => { cancelled = true; clearInterval(interval); };
+    // Canal de tiempo real: la notificación aparece al instante. El
+    // sondeo queda como respaldo, más espaciado.
+    iniciarTiempoReal();
+    const off = alRecibir((e) => { if (e.tipo === "notification") poll(); });
+    const interval = setInterval(poll, 15000);
+    return () => { cancelled = true; clearInterval(interval); off(); detenerTiempoReal(); };
   }, [currentUser?.id]);
 
   if (toasts.length === 0) return null;
@@ -150,7 +157,7 @@ function ToastSystem() {
 }
 
 function AppContent() {
-  const { currentUser, login, logout, loading } = useUser();
+  const { currentUser, login, loginSecondStep, logout, loading } = useUser();
   // Enlace del correo de recuperación: https://…/reset-password?token=<token>
   // (también se acepta el formato anterior ?reset=<token>).
   const [resetToken, setResetToken] = useState<string | null>(() => {
@@ -158,12 +165,25 @@ function AppContent() {
     if (window.location.pathname.replace(/\/+$/, "") === "/reset-password") return params.get("token") ?? "";
     return params.get("reset");
   });
-  // Enlaces directos a los documentos legales: /terminos, /privacidad,
-  // /cookies, /reembolsos (por ejemplo, desde el registro o un correo).
-  const [currentView, setCurrentView] = useState<View>(() => {
-    const path = window.location.pathname.replace(/\/+$/, "").slice(1);
-    return ["terminos", "privacidad", "cookies", "reembolsos"].includes(path) ? `legal-${path}` : "catalogo";
-  });
+  // Cada pantalla tiene su dirección (ver rutas.ts): la vista sale de la
+  // URL al cargar y cambia con "Atrás"/"Adelante" del navegador.
+  const [currentView, setViewState] = useState<View>(() => pathToView(window.location.pathname));
+  const navigate = useCallback((view: string, opts: { replace?: boolean } = {}) => {
+    setViewState(view);
+    const path = viewToPath(view);
+    if (path !== window.location.pathname || window.location.search) {
+      window.history[opts.replace ? "replaceState" : "pushState"]({}, "", path);
+    }
+  }, []);
+  const setCurrentView = navigate;
+  useEffect(() => {
+    const onPop = () => setViewState(pathToView(window.location.pathname));
+    window.addEventListener("popstate", onPop);
+    return () => window.removeEventListener("popstate", onPop);
+  }, []);
+  useEffect(() => {
+    if (!currentView.startsWith("producto-") && !currentView.startsWith("legal-")) document.title = viewTitle(currentView);
+  }, [currentView]);
   const [isLogin, setIsLogin] = useState(true);
 
   // Login state
@@ -171,6 +191,11 @@ function AppContent() {
   const [password, setPassword] = useState("");
   const [showPassword, setShowPassword] = useState(false);
   const [rememberMe, setRememberMe] = useState(false);
+  // Verificación en dos pasos: con la contraseña correcta llega un
+  // "challenge" y se pide el código de 6 dígitos de la app.
+  const [challenge, setChallenge] = useState<string | null>(null);
+  const [code2fa, setCode2fa] = useState("");
+  const [error2fa, setError2fa] = useState<string | null>(null);
 
   const [isLoading, setIsLoading] = useState(false);
 
@@ -184,12 +209,34 @@ function AppContent() {
     e.preventDefault();
     setIsLoading(true);
     const success = await login(email, password, rememberMe);
-    if (success === true) {
-      setCurrentView("dashboard");
+    if (typeof success === "object") {
+      setChallenge(success.challenge);
+      setCode2fa("");
+      setError2fa(null);
+    } else if (success === true) {
+      navigate(requiresAuth(currentView) ? currentView : "dashboard", { replace: true });
       setEmail("");
       setPassword("");
     } else {
       alert(success || "Correo/usuario o contraseña incorrectos.");
+    }
+    setIsLoading(false);
+  };
+
+  const handleSecondStep = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!challenge) return;
+    setIsLoading(true);
+    setError2fa(null);
+    const r = await loginSecondStep(challenge, code2fa.trim(), rememberMe);
+    if (r === true) {
+      setChallenge(null);
+      navigate(requiresAuth(currentView) ? currentView : "dashboard", { replace: true });
+      setEmail("");
+      setPassword("");
+    } else {
+      setError2fa(r);
+      if (/minutos|de nuevo/i.test(r) && /Inicia sesión/i.test(r)) setChallenge(null);
     }
     setIsLoading(false);
   };
@@ -201,6 +248,10 @@ function AppContent() {
     setPassword("");
   };
 
+  useEffect(() => {
+    if (!loading && currentUser && (currentView === "login" || currentView === "registro")) navigate("dashboard", { replace: true });
+  }, [loading, currentUser, currentView, navigate]);
+
   // ── Cargando sesión ──────────────────────────────────────────
   if (loading) {
     return (
@@ -209,7 +260,7 @@ function AppContent() {
           <motion.div
             animate={{ rotate: 360 }}
             transition={{ duration: 1, repeat: Infinity, ease: "linear" }}
-            className="w-10 h-10 border-4 border-blue-600 border-t-transparent rounded-full"
+            className="w-10 h-10 border-4 border-[#1a2e5a] border-t-transparent rounded-full"
           />
           <p className="text-sm text-muted-foreground">Cargando...</p>
         </div>
@@ -221,9 +272,8 @@ function AppContent() {
   if (resetToken !== null) {
     // Quita el token de la barra de direcciones al salir de la pantalla.
     const leave = (view: string) => {
-      window.history.replaceState({}, "", "/");
       setResetToken(null);
-      setCurrentView(view);
+      navigate(view, { replace: true });
     };
     return (
       <RestablecerPassword
@@ -259,7 +309,7 @@ function AppContent() {
       const sellerId = currentView.replace("vendedor-", "");
       return <PerfilVendedor onNavigate={setCurrentView} sellerId={sellerId} isVisitor />;
     }
-    if (currentView !== "login" && currentView !== "registro") {
+    if (currentView !== "login" && currentView !== "registro" && !requiresAuth(currentView)) {
       return <CatalogoPublico onNavigate={setCurrentView} />;
     }
   }
@@ -304,6 +354,10 @@ function AppContent() {
 
   if (currentUser && currentView === "billetera") {
     return <MiBilletera onNavigate={setCurrentView} />;
+  }
+
+  if (currentUser && currentView === "mis-ventas") {
+    return <MisVentas onNavigate={setCurrentView} />;
   }
 
   if (currentUser && currentView === "favoritos") {
@@ -419,7 +473,53 @@ function AppContent() {
           </div>
 
           <AnimatePresence mode="wait">
-            {isLogin ? (
+            {isLogin && challenge ? (
+              <motion.form
+                key="login-2fa"
+                initial={{ opacity: 0, x: -20 }}
+                animate={{ opacity: 1, x: 0 }}
+                exit={{ opacity: 0, x: 20 }}
+                transition={{ duration: 0.3 }}
+                onSubmit={handleSecondStep}
+                className="space-y-4"
+              >
+                <div className="flex items-start gap-3 bg-[#1a2e5a]/5 border border-[#1a2e5a]/15 rounded-xl p-3">
+                  <ShieldCheck className="w-6 h-6 text-[#1a2e5a] flex-shrink-0" aria-hidden="true" />
+                  <p className="text-sm text-foreground">
+                    Tu cuenta tiene <strong>verificación en dos pasos</strong>. Escribe el código de 6 dígitos de tu app de autenticación
+                    (o uno de tus códigos de respaldo).
+                  </p>
+                </div>
+                <div>
+                  <label htmlFor="login-2fa" className="block text-foreground mb-2">Código de verificación</label>
+                  <input
+                    id="login-2fa"
+                    inputMode="numeric"
+                    autoComplete="one-time-code"
+                    autoFocus
+                    value={code2fa}
+                    onChange={(e) => setCode2fa(e.target.value)}
+                    required
+                    maxLength={11}
+                    placeholder="123456"
+                    aria-invalid={!!error2fa}
+                    aria-describedby={error2fa ? "login-2fa-error" : undefined}
+                    className="w-full px-4 py-3 text-center text-2xl tracking-[0.4em] bg-input-background rounded-lg border border-border focus:outline-none focus:ring-2 focus:ring-[#1a2e5a]/40"
+                  />
+                  {error2fa && <p id="login-2fa-error" role="alert" className="mt-2 text-sm text-red-700">{error2fa}</p>}
+                </div>
+                <button
+                  type="submit"
+                  disabled={isLoading || code2fa.trim().length < 6}
+                  className="w-full bg-gradient-to-r from-[#1a2e5a] to-[#2d7a3a] text-white py-3 rounded-lg shadow-lg disabled:opacity-50 disabled:cursor-not-allowed"
+                >
+                  {isLoading ? "Verificando…" : "Verificar y entrar"}
+                </button>
+                <button type="button" onClick={() => { setChallenge(null); setError2fa(null); }} className="w-full text-sm text-[#1a2e5a] hover:underline">
+                  Volver
+                </button>
+              </motion.form>
+            ) : isLogin ? (
               <motion.form
                 key="login"
                 initial={{ opacity: 0, x: -20 }}

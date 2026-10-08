@@ -17,8 +17,8 @@ if (SECRET === PLACEHOLDER) {
 }
 const EXPIRES_IN = process.env.JWT_EXPIRES_IN || "7d";
 
-function signToken(payload) {
-  return jwt.sign(payload, SECRET, { expiresIn: EXPIRES_IN });
+function signToken(payload, expiresIn = EXPIRES_IN) {
+  return jwt.sign(payload, SECRET, { expiresIn });
 }
 
 function verifyToken(token) {

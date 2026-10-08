@@ -2,7 +2,9 @@ import { motion } from "motion/react";
 import { ArrowLeft, MessageCircle, Package, Star, AlertCircle, Trash2, Bell, CheckCheck, RefreshCw } from "lucide-react";
 import { useState, useEffect } from "react";
 import { api, ApiError } from "../../lib/api";
+import { alRecibir } from "../../lib/tiempoReal";
 import { useUser } from "../context/UserContext";
+import { BarraPagina } from "./BarraPagina";
 
 interface NotificacionesProps {
   onNavigate: (view: string) => void;
@@ -75,8 +77,9 @@ export function Notificaciones({ onNavigate }: NotificacionesProps) {
     // realtime de Supabase.
     if (!currentUser) return;
     const poll = setInterval(load, 15000);
+    const off = alRecibir((e) => { if (e.tipo === "notification") load(); });
 
-    return () => clearInterval(poll);
+    return () => { clearInterval(poll); off(); };
   }, [currentUser?.id]);
 
   const handleDelete = async (id: number) => {
@@ -105,7 +108,8 @@ export function Notificaciones({ onNavigate }: NotificacionesProps) {
   const unreadCount = notifs.filter((n) => !n.is_read).length;
 
   return (
-    <div className="size-full bg-background overflow-auto">
+    <div className="size-full bg-[#f6f7fb] overflow-auto">
+      <BarraPagina onNavigate={onNavigate} />
       <div className="max-w-4xl mx-auto px-4 py-8">
         <div className="flex items-center justify-between mb-8">
           <div className="flex items-center gap-4">

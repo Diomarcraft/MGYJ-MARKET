@@ -3,6 +3,9 @@ import { ArrowLeft, Send, Search, MessageCircle, Paperclip, X, FileText, Downloa
 import { useState, useRef, useEffect, useCallback } from "react";
 import { api } from "../../lib/api";
 import { useUser } from "../context/UserContext";
+import { optimizarImagen } from "../../lib/imagenes";
+import { alRecibir, tiempoRealConectado } from "../../lib/tiempoReal";
+import mgyjLogo from "@/imports/logo-mgyj.png";
 
 interface MensajesProps {
   onNavigate: (view: string) => void;
@@ -41,9 +44,9 @@ export function Mensajes({ onNavigate, productId }: MensajesProps) {
   const fileInputRef = useRef<HTMLInputElement>(null);
 
   // ── Cargar conversaciones ──────────────────────────────────
-  const loadConversations = useCallback(async () => {
+  const loadConversations = useCallback(async (silencioso = false) => {
     if (!currentUser) return;
-    setLoading(true);
+    if (!silencioso) setLoading(true);
 
     try {
       const { conversations: convs } = await api.get<{ conversations: Conversation[] }>("/conversations");
@@ -97,14 +100,20 @@ export function Mensajes({ onNavigate, productId }: MensajesProps) {
     if (!selectedConvId) return;
     loadMessages(selectedConvId);
 
-    // Sondeo corto en lugar de la suscripción realtime de Supabase:
-    // refresca los mensajes de la conversación abierta cada pocos segundos.
+    // Los mensajes nuevos llegan al instante por el canal de tiempo real.
+    // Respaldo: si ese canal no está conectado, se consulta cada 4 s.
     const interval = setInterval(() => {
-      loadMessages(selectedConvId);
+      if (!tiempoRealConectado()) loadMessages(selectedConvId);
     }, 4000);
 
     return () => clearInterval(interval);
   }, [selectedConvId, loadMessages]);
+
+  useEffect(() => alRecibir((e) => {
+    if (e.tipo !== "message") return;
+    if (e.datos.conversationId === selectedConvId) loadMessages(selectedConvId).catch(() => {});
+    loadConversations(true).catch(() => {});
+  }), [selectedConvId, loadMessages, loadConversations]);
 
   useEffect(() => {
     messagesEndRef.current?.scrollIntoView({ behavior: "smooth" });
@@ -154,6 +163,11 @@ export function Mensajes({ onNavigate, productId }: MensajesProps) {
   const handleFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
     if (!file) return;
+    if (file.type.startsWith("image/")) {
+      optimizarImagen(file).then((data) => handleSend(data));
+      e.target.value = "";
+      return;
+    }
     const reader = new FileReader();
     reader.onload = (ev) => {
       const data = ev.target?.result as string;
@@ -204,6 +218,9 @@ export function Mensajes({ onNavigate, productId }: MensajesProps) {
           <ArrowLeft className="w-5 h-5" />
         </button>
         <h2 className="font-semibold text-foreground">Mensajes</h2>
+        <button onClick={() => onNavigate("dashboard")} className="ml-auto rounded-lg" aria-label="MGYJ MARKET — ir al inicio">
+          <img src={mgyjLogo} alt="" className="h-8 w-auto" />
+        </button>
       </motion.div>
 
       <div className="flex flex-1 overflow-hidden">

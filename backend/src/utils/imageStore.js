@@ -31,6 +31,43 @@ function detectType(buf) {
   return null;
 }
 
+// ------------------------------------------------------------
+// Optimización (con sharp, si está instalado): se reduce a un tamaño
+// razonable, se recomprime y se le quitan los metadatos EXIF (que
+// pueden traer la ubicación GPS de quien tomó la foto). Corre en segundo
+// plano después de guardar: la petición no espera. El nombre y el
+// formato del archivo no cambian, así que la ruta en MySQL sigue igual.
+// ------------------------------------------------------------
+let sharp = null;
+try { sharp = require("sharp"); } catch { sharp = null; }
+const MAX_SIDE = { products: 1600, chat: 1600, avatars: 512 };
+
+async function optimizeFile(file, maxSide = 1600) {
+  if (!sharp) return false;
+  const ext = path.extname(file).slice(1).toLowerCase();
+  if (!["jpg", "png", "webp"].includes(ext)) return false; // GIF: puede ser animado
+  const input = await fs.promises.readFile(file);
+  const img = sharp(input, { failOn: "none" });
+  const meta = await img.metadata();
+  const resized = Math.max(meta.width || 0, meta.height || 0) > maxSide;
+  let pipe = img.rotate().resize({ width: maxSide, height: maxSide, fit: "inside", withoutEnlargement: true });
+  if (ext === "jpg") pipe = pipe.jpeg({ quality: 82, mozjpeg: true });
+  else if (ext === "png") pipe = pipe.png({ compressionLevel: 9, palette: !meta.hasAlpha });
+  else pipe = pipe.webp({ quality: 80 });
+  const out = await pipe.toBuffer();
+  if (!resized && !meta.exif && out.length >= input.length) return false;
+  const tmp = `${file}.${process.pid}.tmp`;
+  await fs.promises.writeFile(tmp, out);
+  await fs.promises.rename(tmp, file);
+  return true;
+}
+
+function optimizeLater(file, kind) {
+  optimizeFile(file, MAX_SIDE[kind] || 1600).catch((err) => {
+    console.warn("No se pudo optimizar la imagen", path.basename(file), "-", err.message);
+  });
+}
+
 class ImageError extends Error {
   constructor(message) {
     super(message);
@@ -56,6 +93,7 @@ function writeDataUrl(dataUrl, kind = "products") {
   fs.mkdirSync(dir, { recursive: true });
   const name = `${crypto.randomBytes(16).toString("hex")}.${ext}`;
   fs.writeFileSync(path.join(dir, name), buf, { flag: "wx" });
+  optimizeLater(path.join(dir, name), kind);
   return `/uploads/${kind}/${name}`;
 }
 
@@ -118,5 +156,5 @@ function deleteUnused(before, after) {
 
 module.exports = {
   UPLOAD_ROOT, PRODUCTS_DIR, MAX_IMAGES, ImageError, isStoredPath, storeImages, deleteUnused, writeDataUrl,
-  storeSingle, isStoredAny, deleteStored,
+  storeSingle, isStoredAny, deleteStored, optimizeFile, MAX_SIDE,
 };

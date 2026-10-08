@@ -2,7 +2,7 @@ const router = require("express").Router();
 const ctrl = require("../controllers/admin.controller");
 const { requireAuth, requireRole } = require("../middlewares/auth.middleware");
 
-router.use(requireAuth, requireRole("admin"));
+router.use(requireAuth, requireRole("admin"), require("../controllers/twoFactor.controller").requireAdmin2fa);
 router.get("/overview", ctrl.overview);
 router.patch("/users/:id/active", ctrl.setUserActive);
 router.patch("/users/:id/role", ctrl.setUserRole);

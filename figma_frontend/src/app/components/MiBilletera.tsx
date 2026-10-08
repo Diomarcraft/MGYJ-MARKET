@@ -5,6 +5,7 @@ import {
 } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { api, ApiError } from "../../lib/api";
+import { BarraPagina } from "./BarraPagina";
 
 interface MiBilleteraProps {
   onNavigate: (view: string) => void;
@@ -285,7 +286,8 @@ export function MiBilletera({ onNavigate }: MiBilleteraProps) {
   const nextReleaseAt = nextRelease ? new Date(nextRelease.availableAt as string) : null;
 
   return (
-    <div className="size-full bg-background overflow-auto">
+    <div className="size-full bg-[#f6f7fb] overflow-auto">
+      <BarraPagina onNavigate={onNavigate} />
       <div className="max-w-3xl mx-auto px-4 py-8">
         <div className="flex items-center gap-4 mb-8">
           <button aria-label="Volver" onClick={() => onNavigate("dashboard")} className="p-2 hover:bg-muted rounded-lg transition-colors">

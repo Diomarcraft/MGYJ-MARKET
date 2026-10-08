@@ -10,6 +10,7 @@ const paymentService = require("../services/payment.service");
 const ratingModel = require("../models/rating.model");
 const claimService = require("../services/claim.service");
 const webhookEvents = require("../services/webhookEvents.service");
+const emails = require("../services/emails.service");
 const stockService = require("../services/stock.service");
 
 // ============================================================
@@ -39,6 +40,9 @@ const createCheckout = asyncHandler(async (req, res) => {
   }
 
   const { address, city, paymentMethod } = req.body;
+  // Teléfono y departamento de entrega: el vendedor los necesita para enviar.
+  const phone = String(req.body.phone || "").trim().slice(0, 20) || null;
+  const region = String(req.body.region || "").trim().slice(0, 100) || null;
   if (!address || !String(address).trim()) return res.status(400).json({ error: "Falta la dirección de entrega." });
   if (!city || !String(city).trim()) return res.status(400).json({ error: "Falta la ciudad de entrega." });
   if (!["contraentrega", "online"].includes(paymentMethod)) {
@@ -97,6 +101,8 @@ const createCheckout = asyncHandler(async (req, res) => {
     paymentMethod: isCod ? "COD" : "ONLINE",
     address: String(address).trim(),
     city: String(city).trim(),
+    phone,
+    region,
     reference,
   });
 
@@ -132,6 +138,7 @@ async function afterPaid(outcome) {
         : "Tu pago fue aprobado. ¡Gracias por tu compra!",
     });
     await notifySellers(order, order.ord_buyer_id, outcome.credited || []);
+    await emailPurchase(order, outcome.status === "COD_PENDING");
     // Pago aprobado tarde (la reserva había vencido) y ya no alcanzaban
     // las unidades: se le avisa al vendedor para que lo resuelva.
     for (const short of outcome.stockShortages || []) {
@@ -273,7 +280,18 @@ const confirmDelivery = asyncHandler(async (req, res) => {
   res.json({ order: orderModel.rowToOrder(fresh), changed: result.changed });
 });
 
+async function emailDelivery(orderId, released, codSettled) {
+  const bySeller = new Map();
+  for (const r of released) bySeller.set(r.sellerId, { net: (bySeller.get(r.sellerId)?.net || 0) + r.net, isCod: false, commission: 0 });
+  for (const c of codSettled) bySeller.set(c.sellerId, { net: 0, isCod: true, commission: (bySeller.get(c.sellerId)?.commission || 0) + c.commission });
+  for (const [sellerId, info] of bySeller) {
+    const seller = await userModel.findById(sellerId);
+    if (seller) await emails.deliveryConfirmed({ to: seller.email, name: seller.first_name, orderId, ...info });
+  }
+}
+
 async function notifyDelivery(orderId, released, codSettled = []) {
+  emailDelivery(orderId, released, codSettled).catch((err) => console.error("Correo de entrega:", err.message));
   const codBySeller = new Map();
   for (const c of codSettled) codBySeller.set(c.sellerId, (codBySeller.get(c.sellerId) || 0) + c.commission);
   for (const [sellerId, commission] of codBySeller) {
@@ -304,11 +322,12 @@ const getOrder = asyncHandler(async (req, res) => {
 const listMyOrders = asyncHandler(async (req, res) => {
   const orders = await orderModel.listByBuyer(req.userId);
   const ids = orders.map((o) => o.id);
-  const [sellers, claims] = await Promise.all([
+  const [sellers, claims, shipments] = await Promise.all([
     ratingModel.sellersForOrders(ids),
     claimService.latestClaimsForOrders(ids),
+    orderModel.shipmentsForOrders(ids),
   ]);
-  res.json({ orders: orders.map((o) => ({ ...o, sellers: sellers[o.id] || [], claim: claims[o.id] || null })) });
+  res.json({ orders: orders.map((o) => ({ ...o, sellers: sellers[o.id] || [], claim: claims[o.id] || null, shipments: shipments[o.id] || [] })) });
 });
 
 // POST /orders/:id/ratings  { sellerId, score (1-5), comment? }
@@ -344,6 +363,33 @@ const config = asyncHandler(async (req, res) => {
 });
 
 // Le avisa a cada vendedor qué vendió y cuánto entra a su billetera.
+// Correos de la compra: al comprador (resumen) y a cada vendedor (su parte).
+async function emailPurchase(order, isCod) {
+  const [items] = await pool.query(
+    `SELECT oi.oit_seller_id AS seller_id, oi.oit_quantity AS quantity, oi.oit_unit_price AS unit_price, p.prod_name AS name
+     FROM order_items oi JOIN products p ON p.prod_id = oi.oit_product_id WHERE oi.oit_order_id = ?`,
+    [order.ord_id]
+  );
+  const list = items.map((i) => ({ sellerId: i.seller_id, name: i.name, quantity: Number(i.quantity), unitPrice: Number(i.unit_price) }));
+  const buyer = await userModel.findById(order.ord_buyer_id);
+  if (buyer) {
+    await emails.purchaseConfirmed({
+      to: buyer.email, name: buyer.first_name, orderId: order.ord_id, items: list,
+      subtotal: Number(order.ord_subtotal), shipping: Number(order.ord_shipping), total: Number(order.ord_total), isCod,
+    });
+  }
+  const buyerName = buyer ? userModel.rowToUser(buyer).nombre : "Un comprador";
+  for (const sellerId of [...new Set(list.map((i) => i.sellerId).filter(Boolean))]) {
+    const seller = await userModel.findById(sellerId);
+    if (!seller) continue;
+    await emails.saleNotice({
+      to: seller.email, name: seller.first_name, orderId: order.ord_id, buyerName, isCod,
+      items: list.filter((i) => String(i.sellerId) === String(sellerId)),
+      address: order.ord_address, city: order.ord_city,
+    });
+  }
+}
+
 async function notifySellers(order, buyerId, credited) {
   const items = await orderModel.getItemsForNotification(order.ord_id);
   if (items.length === 0) return;

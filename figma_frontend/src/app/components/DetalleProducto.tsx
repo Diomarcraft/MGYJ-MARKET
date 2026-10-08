@@ -110,6 +110,10 @@ export function DetalleProducto({ onNavigate, productId, isVisitor }: DetallePro
   const product = loaded && loaded.estado !== "eliminado" ? loaded : undefined;
 
   useEffect(() => {
+    if (product) document.title = `${product.name} · MGYJ MARKET`;
+  }, [product?.name]);
+
+  useEffect(() => {
     if (product && !viewedRef.current) {
       viewedRef.current = true;
       incrementViews(product.id);

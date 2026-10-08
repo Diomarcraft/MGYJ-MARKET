@@ -20,6 +20,8 @@ const notificationRoutes = require("./routes/notification.routes");
 const statsRoutes = require("./routes/stats.routes");
 const adminRoutes = require("./routes/admin.routes");
 const favoriteRoutes = require("./routes/favorite.routes");
+const salesRoutes = require("./routes/sales.routes");
+const realtimeRoutes = require("./routes/realtime.routes");
 
 const app = express();
 const isProd = process.env.NODE_ENV === "production";
@@ -81,7 +83,8 @@ app.use((req, res, next) => {
   (big ? bigJson : smallJson)(req, res, next);
 });
 
-app.use("/api", apiLimiter);
+// El canal de tiempo real es una conexión larga: no cuenta para el límite.
+app.use("/api", (req, res, next) => (req.path === "/realtime/stream" ? next() : apiLimiter(req, res, next)));
 
 // Imágenes de productos guardadas como archivos (ver utils/imageStore.js).
 app.use(
@@ -94,6 +97,13 @@ app.use(
 );
 
 app.get("/api/health", (req, res) => res.json({ ok: true, service: "mgyj-market-backend" }));
+
+// Buscadores: qué pueden indexar y lista de páginas públicas.
+const seo = require("./utils/seo");
+app.get("/robots.txt", (req, res) => res.type("text/plain").send(seo.robots(req)));
+app.get("/sitemap.xml", async (req, res, next) => {
+  try { res.type("application/xml").send(await seo.sitemap(req)); } catch (err) { next(err); }
+});
 
 app.use("/api/auth", authRoutes);
 app.use("/api/users", userRoutes);
@@ -108,6 +118,8 @@ app.use("/api/notifications", notificationRoutes);
 app.use("/api/stats", statsRoutes);
 app.use("/api/admin", adminRoutes);
 app.use("/api/favorites", favoriteRoutes);
+app.use("/api/sales", salesRoutes);
+app.use("/api/realtime", realtimeRoutes);
 
 // El 404 de "ruta no encontrada" solo aplica a /api/*: cualquier otra
 // ruta (las páginas de la app web) las maneja Vite — ver server.js,

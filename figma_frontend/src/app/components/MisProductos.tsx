@@ -3,6 +3,7 @@ import { ArrowLeft, Edit, Trash2, Eye, Plus, Pause, Play, Star } from "lucide-re
 import { useState } from "react";
 import { useProducts, useMyProducts } from "../context/ProductContext";
 import { useUser } from "../context/UserContext";
+import { BarraPagina } from "./BarraPagina";
 
 interface MisProductosProps {
   onNavigate: (view: string) => void;
@@ -53,7 +54,8 @@ export function MisProductos({ onNavigate }: MisProductosProps) {
   };
 
   return (
-    <div className="size-full bg-background overflow-auto">
+    <div className="size-full bg-[#f6f7fb] overflow-auto">
+      <BarraPagina onNavigate={onNavigate} />
       <div className="max-w-7xl mx-auto px-4 py-8">
         {/* Header */}
         <div className="flex items-center justify-between mb-8">
