@@ -130,6 +130,54 @@ async function settleOrder(conn, order, payment) {
   return credited;
 }
 
+// Envío: cada vendedor despacha y le paga a la transportadora, así que
+// el envío que cobró en este pedido (order_shipping_charges) se le
+// abona SIN comisión, con las mismas reglas de liberación que la venta.
+// También en contraentrega: el envío sí se pagó en línea.
+// Pedidos anteriores a la migración 18 no tienen cargos: nada que abonar.
+async function creditShipping(conn, order, payment) {
+  const [charges] = await conn.query(
+    `SELECT osc_seller_id, osc_amount FROM order_shipping_charges
+     WHERE osc_order_id = ? AND osc_amount > 0 ORDER BY osc_seller_id`,
+    [order.ord_id]
+  );
+  const hold = finance.saleHold();
+  const credited = [];
+  for (const ch of charges) {
+    const sellerId = Number(ch.osc_seller_id);
+    const [existing] = await conn.query(
+      `SELECT sale_id FROM seller_sales WHERE sale_order_id = ? AND sale_seller_id = ? AND sale_kind = 'SHIPPING'`,
+      [order.ord_id, sellerId]
+    );
+    if (existing.length) continue; // idempotente
+    const wallet = await lockWallet(conn, sellerId);
+    const isAdminSeller = await isAdminUser(conn, sellerId);
+    const bucket = isAdminSeller ? "AVAILABLE" : hold.bucket;
+    const amount = Number(ch.osc_amount);
+    const [result] = await conn.query(
+      `INSERT INTO seller_sales
+         (sale_order_id, sale_order_item_id, sale_kind, sale_payment_id, sale_wompi_transaction_id, sale_buyer_id,
+          sale_seller_id, sale_gross_amount, sale_commission_rate, sale_commission_amount, sale_net_amount,
+          sale_payment_status, sale_status, sale_available_at)
+       VALUES (?, NULL, 'SHIPPING', ?, ?, ?, ?, ?, 0, 0, ?, 'APPROVED', ?, DATE_ADD(NOW(6), INTERVAL ? DAY))`,
+      [
+        order.ord_id, payment.pay_id, payment.pay_wompi_transaction_id, order.ord_buyer_id, sellerId, amount, amount,
+        bucket === "PENDING" ? "PENDING_RELEASE" : "AVAILABLE", isAdminSeller ? 0 : hold.days,
+      ]
+    );
+    await applyMovement(conn, wallet, {
+      type: "SALE_CREDIT",
+      idempotencyKey: `SHIPPING_CREDIT:${result.insertId}`,
+      description: `Envío pedido #${order.ord_id}: ${amount} (sin comisión)`,
+      deltas: { [bucket]: amount },
+      totals: { salesGross: amount, commission: 0, net: amount },
+      saleId: result.insertId,
+    });
+    credited.push({ saleId: result.insertId, sellerId, gross: amount, commission: 0, net: amount, rate: 0, bucket, shipping: true });
+  }
+  return credited;
+}
+
 // Contraentrega: por Wompi solo pasó el envío; el valor de los
 // productos lo cobra el vendedor en efectivo al entregar. Aun así la
 // venta queda registrada (comprador, vendedor, valor, comisión) como
@@ -273,13 +321,14 @@ async function processWompiTransaction(tx, source) {
         // Contraentrega: se registra la venta y su comisión (se cobra al
         // confirmarse la entrega; el vendedor recibe el efectivo).
         credited = isCod ? await registerCodSales(conn, order, payment) : await settleOrder(conn, order, payment);
+        credited = credited.concat(await creditShipping(conn, order, payment));
       }
     } else if (tx.status === "DECLINED" || tx.status === "ERROR") {
       if (prev === "PENDING") next = "DECLINED";
     } else if (tx.status === "VOIDED") {
-      // También contraentrega (COD_PENDING): no hay ventas que reversar
-      // (reverseOrder no encuentra ninguna), pero el pedido se cancela y
-      // sus unidades vuelven al stock.
+      // También contraentrega (COD_PENDING): se anulan las ventas
+      // registradas y el envío abonado; el pedido se cancela y sus
+      // unidades vuelven al stock.
       if (FINAL_PAID.includes(prev) && order.ord_wompi_transaction_id === tx.id) {
         await reverseOrder(conn, order);
         next = "CANCELLED";

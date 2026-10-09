@@ -13,6 +13,7 @@ router.get("/config", ctrl.config);
 
 router.use(requireAuth);
 router.post("/checkout", checkoutLimiter, ctrl.createCheckout); // crear pago
+router.post("/shipping-quote", ctrl.shippingQuote);            // envío por vendedor según la ciudad
 router.get("/orders", ctrl.listMyOrders);                // historial de compras del comprador
 router.post("/orders/:id/confirm", ctrl.confirmOrder);   // confirmar con la API de Wompi
 router.get("/orders/:id/status", ctrl.getOrderStatus);   // consultar estado del pago

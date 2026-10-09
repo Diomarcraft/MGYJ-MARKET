@@ -105,7 +105,7 @@ const MOVEMENT_LABEL = {
 
 async function listMovements(userId, { limit = 50, offset = 0 } = {}) {
   const [rows] = await pool.query(
-    `SELECT t.*, s.sale_order_id, s.sale_gross_amount, s.sale_commission_amount, s.sale_commission_rate,
+    `SELECT t.*, s.sale_order_id, s.sale_kind, s.sale_gross_amount, s.sale_commission_amount, s.sale_commission_rate,
             s.sale_net_amount, w.wdrl_status, w.wdrl_mode
      FROM wallet_transactions t
      JOIN seller_wallets wal ON wal.wal_id = t.wtx_wallet_id
@@ -129,6 +129,7 @@ async function listMovements(userId, { limit = 50, offset = 0 } = {}) {
       ? {
           id: r.wtx_sale_id,
           orderId: r.sale_order_id,
+          kind: r.sale_kind || "ITEM",
           gross: Number(r.sale_gross_amount),
           commission: Number(r.sale_commission_amount),
           commissionRate: Number(r.sale_commission_rate),

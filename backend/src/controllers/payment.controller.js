@@ -13,6 +13,7 @@ const webhookEvents = require("../services/webhookEvents.service");
 const emails = require("../services/emails.service");
 const stockService = require("../services/stock.service");
 const { validateDelivery } = require("../utils/entrega");
+const shippingService = require("../services/shipping.service");
 
 // ============================================================
 // Flujo de pago (Wompi "Recibe pagos" — Web Checkout):
@@ -47,7 +48,7 @@ const createCheckout = asyncHandler(async (req, res) => {
   if (delivery.fields) {
     return res.status(400).json({ error: Object.values(delivery.fields).join(" "), fields: delivery.fields });
   }
-  const { address, city, region, phone } = delivery.value;
+  const { address, city, region, phone, cityCode } = delivery.value;
   if (!["contraentrega", "online"].includes(paymentMethod)) {
     return res.status(400).json({ error: "Método de pago inválido." });
   }
@@ -87,9 +88,16 @@ const createCheckout = asyncHandler(async (req, res) => {
   }
 
   const subtotal = items.reduce((sum, it) => sum + it.price * it.quantity, 0);
-  const shipping = wompi.SHIPPING_FLAT_COP;
+  // Envío de cada vendedor según su tarifa y el municipio del comprador.
+  const shippingQuote = await shippingService.quote(items, cityCode);
+  const shipping = shippingQuote.total;
   const total = subtotal + shipping;
   const isCod = paymentMethod === "contraentrega";
+  // En contraentrega solo el envío pasa por Wompi; con envío gratis no hay
+  // nada que cobrar en línea y Wompi no acepta pagos de $0.
+  if (isCod && shipping === 0) {
+    return res.status(400).json({ error: "Tu envío es gratis, así que este pedido se paga en línea (tarjeta, PSE o Nequi). La contraentrega necesita un envío pagado.", code: "COD_NEEDS_SHIPPING" });
+  }
   const amountInCents = Math.round((isCod ? shipping : total) * 100);
 
   const reference = `MGYJ-${req.userId}-${Date.now()}-${crypto.randomBytes(3).toString("hex")}`;
@@ -107,6 +115,7 @@ const createCheckout = asyncHandler(async (req, res) => {
     phone,
     region,
     reference,
+    shippingBySeller: shippingQuote.bySeller,
   });
 
   const signature = wompi.buildIntegritySignature({ reference, amountInCents, currency: "COP" });
@@ -355,12 +364,33 @@ const cancelClaim = asyncHandler(async (req, res) => {
   res.json({ ok: true });
 });
 
+// POST /shipping-quote { cityCode } — envío del carrito, por vendedor,
+// para mostrarlo en el checkout antes de pagar.
+const shippingQuote = asyncHandler(async (req, res) => {
+  const cartItems = await cartModel.getItems(req.userId);
+  if (cartItems.length === 0) return res.json({ total: 0, bySeller: [] });
+  const [rows] = await pool.query(
+    `SELECT p.prod_id, p.prod_price, p.prod_seller_id, CONCAT(u.user_first_name, ' ', u.user_last_name) AS seller_name,
+            u.user_is_company, u.user_company_name
+     FROM products p JOIN users u ON u.user_id = p.prod_seller_id WHERE p.prod_id IN (?)`,
+    [cartItems.map((it) => it.id)]
+  );
+  const byId = new Map(rows.map((r) => [Number(r.prod_id), r]));
+  const items = cartItems
+    .filter((it) => byId.has(Number(it.id)))
+    .map((it) => ({ sellerId: byId.get(Number(it.id)).prod_seller_id, price: Number(byId.get(Number(it.id)).prod_price), quantity: Number(it.quantity) }));
+  const cityCode = /^\d{5}$/.test(String(req.body?.cityCode || "")) ? String(req.body.cityCode) : null;
+  const quote = await shippingService.quote(items, cityCode);
+  const names = new Map(rows.map((r) => [String(r.prod_seller_id), r.user_is_company && r.user_company_name ? r.user_company_name : r.seller_name]));
+  res.json({ total: quote.total, bySeller: quote.bySeller.map((b) => ({ ...b, sellerName: names.get(String(b.sellerId)) || "Vendedor" })) });
+});
+
 const config = asyncHandler(async (req, res) => {
   res.json({
     configured: wompi.isConfigured(),
     environment: wompi.ENV,
     publicKey: wompi.PUBLIC_KEY,
-    shipping: wompi.SHIPPING_FLAT_COP,
+    shipping: wompi.SHIPPING_FLAT_COP, // tarifa general; el real depende del vendedor y la ciudad (POST /shipping-quote)
     widgetScriptUrl: wompi.WIDGET_SCRIPT_URL,
   });
 });
@@ -411,14 +441,17 @@ async function notifySellers(order, buyerId, credited) {
   for (const [sellerId, list] of bySeller) {
     const productsTxt = list.length === 1 ? `${list[0].quantity} × ${list[0].product_name}` : `${list.length} productos`;
     const mine = credited.filter((c) => String(c.sellerId) === String(sellerId));
+    const shippingCredit = mine.filter((c) => c.shipping).reduce((s, c) => s + c.net, 0);
+    const shippingTxt = shippingCredit ? ` El envío (${shippingCredit.toLocaleString("es-CO")} COP) se abona a tu billetera sin comisión.` : "";
     if (mine[0]?.bucket === "COD") {
-      const gross = mine.reduce((s, c) => s + c.gross, 0);
-      const commission = mine.reduce((s, c) => s + c.commission, 0);
+      const codItems = mine.filter((c) => !c.shipping);
+      const gross = codItems.reduce((s, c) => s + c.gross, 0);
+      const commission = codItems.reduce((s, c) => s + c.commission, 0);
       await notificationModel.create({
         userId: sellerId,
         title: "¡Vendiste un producto! (contraentrega)",
         content: `${buyerName} compró ${productsTxt}. Pedido #${order.ord_id}, pago contraentrega: cobra $${gross.toLocaleString("es-CO")} COP al entregar. ` +
-          `La comisión de MGYJ (${Number((mine[0].rate * 100).toFixed(2))}%: $${commission.toLocaleString("es-CO")} COP) se descontará de tu billetera cuando se confirme la entrega.`,
+          `La comisión de MGYJ (${Number((mine[0].rate * 100).toFixed(2))}%: $${commission.toLocaleString("es-CO")} COP) se descontará de tu billetera cuando se confirme la entrega.` + shippingTxt,
       });
       continue;
     }
@@ -436,4 +469,4 @@ async function notifySellers(order, buyerId, credited) {
   }
 }
 
-module.exports = { rateSeller, openClaim, cancelClaim, afterPaid, createCheckout, confirmOrder, getOrderStatus, webhook, getOrder, listMyOrders, confirmDelivery, notifyDelivery, config };
+module.exports = { shippingQuote, rateSeller, openClaim, cancelClaim, afterPaid, createCheckout, confirmOrder, getOrderStatus, webhook, getOrder, listMyOrders, confirmDelivery, notifyDelivery, config };

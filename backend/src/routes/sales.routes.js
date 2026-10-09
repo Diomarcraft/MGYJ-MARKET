@@ -21,6 +21,15 @@ router.use(requireAuth, requireRole("vendedor", "admin"));
 
 router.get("/carriers", (req, res) => res.json({ carriers: CARRIERS }));
 
+// Tarifas de envío del vendedor (ver shipping.service.js).
+const shippingService = require("../services/shipping.service");
+router.get("/shipping-settings", asyncHandler(async (req, res) => {
+  res.json({ settings: await shippingService.getSettings(req.userId), defaults: shippingService.defaults() });
+}));
+router.put("/shipping-settings", asyncHandler(async (req, res) => {
+  res.json({ settings: await shippingService.saveSettings(req.userId, req.body || {}) });
+}));
+
 router.get("/orders", asyncHandler(async (req, res) => {
   const [orders] = await pool.query(
     `SELECT DISTINCT o.* FROM orders o JOIN order_items oi ON oi.oit_order_id = o.ord_id
@@ -38,6 +47,10 @@ router.get("/orders", asyncHandler(async (req, res) => {
   );
   const [ships] = await pool.query(
     `SELECT * FROM order_shipments WHERE shp_order_id IN (?) AND shp_seller_id = ?`,
+    [ids, req.userId]
+  );
+  const [charges] = await pool.query(
+    `SELECT osc_order_id, osc_amount, osc_rule FROM order_shipping_charges WHERE osc_order_id IN (?) AND osc_seller_id = ?`,
     [ids, req.userId]
   );
   const [claims] = await pool.query(
@@ -70,6 +83,8 @@ router.get("/orders", asyncHandler(async (req, res) => {
         phone: o.ord_phone || buyers[o.ord_buyer_id].phone,
         items: mine,
         total: mine.reduce((s, i) => s + i.quantity * i.unitPrice, 0),
+        // Envío que este vendedor cobró en el pedido (se le abona sin comisión).
+        shippingCharge: Number(charges.find((c) => c.osc_order_id === o.ord_id)?.osc_amount || 0),
         claimOpen: claims.some((c) => c.clm_order_id === o.ord_id),
         shipment: shp ? {
           carrier: shp.shp_carrier,

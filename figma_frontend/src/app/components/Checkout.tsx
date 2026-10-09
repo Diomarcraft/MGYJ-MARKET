@@ -48,6 +48,11 @@ interface OrderStatus {
 // página de Wompi (fuera de nuestra SPA) y hasta que regresa.
 const PENDING_KEY = "mgyjmarket_pending_order";
 
+interface CotizacionEnvio {
+  total: number;
+  bySeller: { sellerId: string; sellerName: string; amount: number; rule: "LOCAL" | "NATIONAL" | "FREE"; subtotal: number; freeFrom: number | null }[];
+}
+
 interface PendingOrder {
   orderId: number;
   sellers: string[];
@@ -108,8 +113,31 @@ export function Checkout({ onNavigate }: CheckoutProps) {
   const [comments, setComments] = useState<Record<string, string>>({});
   const [ratingsSubmitted, setRatingsSubmitted] = useState<Record<string, boolean>>({});
 
-  const shipping = paymentConfig?.shipping ?? 0;
+  // Envío real: cada vendedor tiene su tarifa (nacional, local o gratis
+  // desde cierto monto). Se cotiza con el municipio de entrega elegido.
+  const [cotizacion, setCotizacion] = useState<CotizacionEnvio | null>(null);
+  useEffect(() => {
+    let cancel = false;
+    api.post<CotizacionEnvio>("/payments/shipping-quote", { cityCode: deliveryCity || null })
+      .then((q) => { if (!cancel) setCotizacion(q); })
+      .catch(() => { if (!cancel) setCotizacion(null); });
+    return () => { cancel = true; };
+  }, [deliveryCity, items.length]);
+  const shipping = cotizacion?.total ?? paymentConfig?.shipping ?? 0;
   const grandTotal = total + shipping;
+  // Contraentrega: por Wompi solo pasa el envío; si es gratis, no hay cobro posible.
+  const codDisponible = shipping > 0;
+  useEffect(() => { if (!codDisponible && paymentMethod === "contraentrega") setPaymentMethod("online"); }, [codDisponible, paymentMethod]);
+  const detalleEnvio = cotizacion && (cotizacion.bySeller.length > 1 || cotizacion.bySeller.some((b) => b.rule !== "NATIONAL")) && (
+    <ul className="text-xs text-muted-foreground space-y-0.5 pl-3">
+      {cotizacion.bySeller.map((b) => (
+        <li key={b.sellerId} className="flex justify-between gap-2">
+          <span className="truncate">{b.sellerName} · {b.rule === "FREE" ? "envío gratis" : b.rule === "LOCAL" ? "en tu ciudad" : "nacional"}</span>
+          <span>{b.amount ? `${b.amount.toLocaleString("es-CO")}` : "Gratis"}</span>
+        </li>
+      ))}
+    </ul>
+  );
   const sellers = [...new Set(items.map((i) => i.seller).filter(Boolean))];
 
   // ── Regreso desde la página de pago de Wompi ─────────────────
@@ -352,9 +380,10 @@ export function Checkout({ onNavigate }: CheckoutProps) {
                     <span>${total.toLocaleString("es-CO")} COP</span>
                   </div>
                   <div className="flex justify-between text-sm text-muted-foreground">
-                    <span>Envío</span>
-                    <span>{paymentConfig ? `$${shipping.toLocaleString("es-CO")} COP` : "…"}</span>
+                    <span>Envío{!deliveryCity && " (estimado)"}</span>
+                    <span>{cotizacion || paymentConfig ? (shipping ? `${shipping.toLocaleString("es-CO")} COP` : "Gratis") : "…"}</span>
                   </div>
+                  {detalleEnvio}
                   <div className="flex justify-between font-semibold pt-1.5 border-t border-border">
                     <span>Total a pagar</span>
                     <span className="text-[#1a2e5a]">${grandTotal.toLocaleString("es-CO")} COP</span>
@@ -473,7 +502,9 @@ export function Checkout({ onNavigate }: CheckoutProps) {
                   <button
                     type="button"
                     onClick={() => setPaymentMethod("contraentrega")}
-                    className={`relative p-4 rounded-xl border-2 text-left transition-all ${
+                    disabled={!codDisponible}
+                    title={codDisponible ? undefined : "Con envío gratis, el pedido se paga en línea"}
+                    className={`relative p-4 rounded-xl border-2 text-left transition-all disabled:opacity-50 disabled:cursor-not-allowed ${
                       paymentMethod === "contraentrega"
                         ? "border-[#1a2e5a] bg-[#1a2e5a]/6"
                         : "border-border hover:border-[#1a2e5a]/40 hover:bg-muted/40"
@@ -481,7 +512,7 @@ export function Checkout({ onNavigate }: CheckoutProps) {
                   >
                     <span className="text-sm font-semibold text-foreground">Pago contraentrega</span>
                     <p className="text-xs text-muted-foreground mt-1 leading-tight">
-                      Pagas el envío ahora; el resto, en efectivo al recibir
+                      {codDisponible ? "Pagas el envío ahora; el resto, en efectivo al recibir" : "No disponible con envío gratis"}
                     </p>
                     {paymentMethod === "contraentrega" && (
                       <div className="absolute top-2.5 right-2.5 w-4 h-4 bg-[#1a2e5a] rounded-full flex items-center justify-center">
@@ -513,8 +544,9 @@ export function Checkout({ onNavigate }: CheckoutProps) {
                 </div>
                 <div className="flex justify-between text-sm text-muted-foreground">
                   <span>Envío</span>
-                  <span>${shipping.toLocaleString("es-CO")} COP</span>
+                  <span>{shipping ? `${shipping.toLocaleString("es-CO")} COP` : "Gratis"}</span>
                 </div>
+                {detalleEnvio}
                 <div className="flex justify-between font-semibold pt-1.5 border-t border-border">
                   <span>{paymentMethod === "contraentrega" ? "Pagas ahora" : "Total"}</span>
                   <span className="text-[#1a2e5a]">

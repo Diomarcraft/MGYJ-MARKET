@@ -17,7 +17,8 @@
     "images:optimize": "node scripts/optimize-images.js",
     "backup": "node scripts/backup.js",
     "backup:restore": "node scripts/restore.js",
-    "db:init-produccion": "node scripts/init-produccion.js"
+    "db:init-produccion": "node scripts/init-produccion.js",
+    "db:schema-snapshot": "node scripts/schema-snapshot.js"
   },
   "dependencies": {
     "@sentry/node": "^10.76.2",

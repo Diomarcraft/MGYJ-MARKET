@@ -738,4 +738,65 @@ test("API de punta a punta", { skip: db.SKIP, timeout: 180000 }, async (t) => {
     const after = await call("POST", "/wallet/withdrawals", { token: tk, body: { amount: 20000 } });
     assert.notStrictEqual(after.body.code, "VERIFICATION_REQUIRED");
   });
+
+  await t.test("envío por vendedor: tarifa local/nacional/gratis y abono sin comisión", async () => {
+    const payments = require("../src/services/payment.service");
+    const { afterPaid } = require("../src/controllers/payment.controller");
+    const v = await mkUser("enviador", "vendedor", "ClaveEnvia123");
+    await pool.query("UPDATE users SET user_city_dane_code = '05001' WHERE user_id = ?", [v.id]);
+    const pid = await productModel.create({ sellerId: v.id, categoryId: catId("ELEC"), name: "Parlante Bluetooth", description: "x", price: 100000, stock: 10, images: [], specifications: [] });
+    const vtk = (await login(v.email, v.password, "10.14.0.1")).body.token;
+    const btk = (await login(buyer.email, buyer.password, "10.14.0.2")).body.token;
+
+    assert.strictEqual((await call("PUT", "/sales/shipping-settings", { token: vtk, body: { national: -1, local: 0 } })).status, 400);
+    const saved = await call("PUT", "/sales/shipping-settings", { token: vtk, body: { national: 15000, local: 5000, freeFrom: 250000 } });
+    assert.strictEqual(saved.status, 200);
+    assert.strictEqual(saved.body.settings.custom, true);
+
+    await call("DELETE", "/cart", { token: btk });
+    for (const it of (await call("GET", "/cart", { token: btk })).body.items || []) await call("DELETE", `/cart/items/${it.id}`, { token: btk });
+    assert.strictEqual((await call("PUT", "/cart/items", { token: btk, body: { productId: pid, quantity: 1 } })).status, 200);
+    const q = async (cityCode) => (await call("POST", "/payments/shipping-quote", { token: btk, body: { cityCode } })).body;
+    const local = await q("05001");
+    assert.strictEqual(local.total, 5000);
+    assert.strictEqual(local.bySeller[0].rule, "LOCAL");
+    assert.strictEqual((await q("11001")).total, 15000);
+
+    // 3 unidades = $300.000 ≥ $250.000 → envío gratis; contraentrega no aplica.
+    await call("PUT", "/cart/items", { token: btk, body: { productId: pid, quantity: 3 } });
+    assert.strictEqual((await q("11001")).bySeller[0].rule, "FREE");
+    const cod = await call("POST", "/payments/checkout", { token: btk, body: { address: "Calle 10 # 5-20", departmentCode: "11", cityCode: "11001", phone: "3001234567", paymentMethod: "contraentrega" } });
+    assert.strictEqual(cod.status, 400);
+    assert.strictEqual(cod.body.code, "COD_NEEDS_SHIPPING");
+
+    // 1 unidad a Bogotá: $100.000 + $15.000 de envío (nacional).
+    await call("PUT", "/cart/items", { token: btk, body: { productId: pid, quantity: 1 } });
+    const co = await call("POST", "/payments/checkout", { token: btk, body: { address: "Calle 10 # 5-20", departmentCode: "11", cityCode: "11001", phone: "3001234567", paymentMethod: "online" } });
+    assert.strictEqual(co.status, 201, JSON.stringify(co.body));
+    assert.strictEqual(co.body.shipping, 15000);
+    assert.strictEqual(co.body.total, 115000);
+
+    await afterPaid(await payments.processWompiTransaction({
+      id: `tx-${co.body.reference}`, reference: co.body.reference, status: "APPROVED",
+      amount_in_cents: co.body.amountInCents, currency: "COP", payment_method_type: "CARD",
+    }, "WEBHOOK"));
+    const [sales] = await pool.query("SELECT sale_kind k, sale_gross_amount g, sale_commission_amount c, sale_net_amount n, sale_status s FROM seller_sales WHERE sale_order_id = ? ORDER BY sale_id", [co.body.orderId]);
+    const ship = sales.find((x) => x.k === "SHIPPING");
+    assert.ok(ship, "se abona el envío al vendedor");
+    assert.strictEqual(Number(ship.n), 15000);
+    assert.strictEqual(Number(ship.c), 0, "sin comisión");
+    const item = sales.find((x) => x.k === "ITEM");
+    const [[w]] = await pool.query("SELECT wal_pending_balance p FROM seller_wallets WHERE wal_user_id = ?", [v.id]);
+    assert.strictEqual(Number(w.p), Number(item.n) + 15000);
+
+    // Al confirmar la entrega se libera todo, envío incluido.
+    assert.strictEqual((await call("POST", `/payments/orders/${co.body.orderId}/delivered`, { token: btk })).status, 200);
+    const [[w2]] = await pool.query("SELECT wal_pending_balance p, wal_available_balance a FROM seller_wallets WHERE wal_user_id = ?", [v.id]);
+    assert.strictEqual(Number(w2.p), 0);
+    assert.strictEqual(Number(w2.a), Number(item.n) + 15000);
+    const mov = await call("GET", "/wallet/movements", { token: vtk });
+    assert.ok(mov.body.movements.some((m) => m.sale?.kind === "SHIPPING"));
+    const ventas = await call("GET", "/sales/orders", { token: vtk });
+    assert.strictEqual(ventas.body.orders.find((o) => Number(o.id) === Number(co.body.orderId)).shippingCharge, 15000);
+  });
 });

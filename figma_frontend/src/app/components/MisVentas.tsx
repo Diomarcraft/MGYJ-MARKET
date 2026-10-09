@@ -2,6 +2,7 @@ import { ArrowLeft, Truck, PackageCheck, MapPin, Phone, AlertTriangle, Clipboard
 import { useEffect, useState } from "react";
 import { api, ApiError } from "../../lib/api";
 import { BarraPagina } from "./BarraPagina";
+import { TarifasEnvio } from "./TarifasEnvio";
 
 interface MisVentasProps {
   onNavigate: (view: string) => void;
@@ -20,6 +21,7 @@ interface Venta {
   phone: string;
   items: { productId: number; name: string; quantity: number; unitPrice: number }[];
   total: number;
+  shippingCharge?: number;
   claimOpen: boolean;
   shipment: { carrier: string; trackingNumber: string; note: string; shippedAt: string } | null;
 }
@@ -108,6 +110,8 @@ export function MisVentas({ onNavigate }: MisVentasProps) {
             <p className="text-sm text-muted-foreground">Despacha tus pedidos y comparte el número de guía con el comprador</p>
           </div>
         </div>
+
+        <TarifasEnvio />
 
         <div className="flex flex-wrap gap-2 mb-6" role="tablist" aria-label="Filtrar ventas">
           {TABS.map((t) => (
@@ -236,7 +240,7 @@ export function MisVentas({ onNavigate }: MisVentasProps) {
                   </form>
                 ) : activa(v) && (
                   <div className="flex flex-wrap items-center justify-between gap-3 border-t border-border pt-3">
-                    <p className="text-sm">Tu parte: <strong>{cop(v.total)}</strong></p>
+                    <p className="text-sm">Tu parte: <strong>{cop(v.total)}</strong>{!!v.shippingCharge && <span className="text-muted-foreground"> + envío {cop(v.shippingCharge)}</span>}</p>
                     <div className="flex gap-2">
                       <button
                         onClick={() => onNavigate("mensajes")}

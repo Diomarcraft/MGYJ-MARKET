@@ -52,7 +52,7 @@ interface Movement {
   amount: number;
   description: string;
   createdAt: string;
-  sale: { orderId: number; gross: number; commission: number; commissionRate: number; net: number } | null;
+  sale: { orderId: number; kind?: "ITEM" | "SHIPPING"; gross: number; commission: number; commissionRate: number; net: number } | null;
 }
 
 interface PendingRelease {
@@ -617,7 +617,9 @@ export function MiBilletera({ onNavigate }: MiBilleteraProps) {
                           <p className="text-sm font-medium text-foreground">{m.label}</p>
                           <p className="text-xs text-muted-foreground break-words">
                             {m.sale
-                              ? `Pedido #${m.sale.orderId} · venta ${cop(m.sale.gross)} − comisión ${cop(m.sale.commission)} (${Number((m.sale.commissionRate * 100).toFixed(2))}%)`
+                              ? m.sale.kind === "SHIPPING"
+                                ? `Pedido #${m.sale.orderId} · envío que cobraste (sin comisión)`
+                                : `Pedido #${m.sale.orderId} · venta ${cop(m.sale.gross)} − comisión ${cop(m.sale.commission)} (${Number((m.sale.commissionRate * 100).toFixed(2))}%)`
                               : m.description}
                           </p>
                           <p className="text-xs text-muted-foreground">{fmtDate(m.createdAt)}</p>

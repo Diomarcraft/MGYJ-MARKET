@@ -1,0 +1,68 @@
+# Pruebas automáticas en cada push a main y en cada pull request.
+# Si algo falla, GitHub marca el PR en rojo y NO se debe unir a main.
+name: Pruebas
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  backend:
+    name: Backend (pruebas + MySQL)
+    runs-on: ubuntu-latest
+    services:
+      mysql:
+        image: mysql:8.4
+        env:
+          MYSQL_ROOT_PASSWORD: ci_root
+          MYSQL_DATABASE: mgyj_market_db
+        ports: ["3306:3306"]
+        options: >-
+          --health-cmd="mysqladmin ping -h 127.0.0.1 -pci_root"
+          --health-interval=5s --health-timeout=5s --health-retries=20
+    env:
+      DB_HOST: 127.0.0.1
+      DB_PORT: 3306
+      DB_USER: root
+      DB_PASSWORD: ci_root
+      DB_NAME: mgyj_market_db
+      JWT_SECRET: secreto-solo-para-el-ci-de-github-0123456789abcdef
+    defaults:
+      run:
+        working-directory: backend
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: backend/package-lock.json
+      - run: npm ci
+      - name: Crear la base desde el esquema de referencia
+        run: |
+          mysql -h 127.0.0.1 -uroot -pci_root mgyj_market_db < database/esquema_actual.sql
+          npm run db:migrate
+      - name: Pruebas unitarias
+        run: npm test
+      - name: Pruebas contra MySQL (flujo de dinero, API de punta a punta)
+        run: npm run test:db
+
+  frontend:
+    name: Frontend (tipos + compilación)
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: figma_frontend
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: figma_frontend/package-lock.json
+      - run: npm ci
+      - name: Revisión de tipos (TypeScript estricto)
+        run: npm run typecheck
+      - name: Compilación
+        run: npm run build

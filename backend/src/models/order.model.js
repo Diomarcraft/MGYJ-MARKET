@@ -1,7 +1,7 @@
 const pool = require("../config/database");
 const stock = require("../services/stock.service");
 
-async function createOrderTx({ buyerId, items, subtotal, shipping, total, amountInCents, paymentMethod, address, city, phone = null, region = null, reference, status = "PENDING" }) {
+async function createOrderTx({ buyerId, items, subtotal, shipping, total, amountInCents, paymentMethod, address, city, phone = null, region = null, reference, status = "PENDING", shippingBySeller = [] }) {
   const conn = await pool.getConnection();
   try {
     await conn.beginTransaction();
@@ -24,6 +24,14 @@ async function createOrderTx({ buyerId, items, subtotal, shipping, total, amount
         `INSERT INTO order_items (oit_order_id, oit_product_id, oit_seller_id, oit_quantity, oit_unit_price)
          VALUES (?, ?, ?, ?, ?)`,
         [orderId, it.id, it.sellerId || null, it.quantity, it.price]
+      );
+    }
+
+    // Envío que cobra cada vendedor (se le paga a él al liquidar).
+    for (const sh of shippingBySeller) {
+      await conn.query(
+        `INSERT INTO order_shipping_charges (osc_order_id, osc_seller_id, osc_amount, osc_rule) VALUES (?, ?, ?, ?)`,
+        [orderId, sh.sellerId, sh.amount, sh.rule]
       );
     }
 
