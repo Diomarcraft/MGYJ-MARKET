@@ -1,10 +1,11 @@
 import { motion } from "motion/react";
-import { ArrowLeft, Users, Package, BarChart3, Ban, Trash2, FileText, Edit2, CheckCircle, RefreshCw, ShoppingBag, MessageSquare, Percent, AlertTriangle, Star, IdCard } from "lucide-react";
+import { ArrowLeft, Users, Package, BarChart3, Ban, Trash2, FileText, Edit2, CheckCircle, RefreshCw, ShoppingBag, MessageSquare, Percent, AlertTriangle, Star, IdCard, Undo2 } from "lucide-react";
 import { useState, useEffect } from "react";
 import { api, ApiError } from "../../lib/api";
 import { useProducts } from "../context/ProductContext";
 import { BarraPagina } from "./BarraPagina";
 import { AdminVerificaciones } from "./AdminVerificaciones";
+import { AdminDevoluciones } from "./AdminDevoluciones";
 
 interface AdminProps {
   onNavigate: (view: string) => void;
@@ -93,7 +94,7 @@ const cop = (n: number) => `$${Number(n || 0).toLocaleString("es-CO")}`;
 
 export function Admin({ onNavigate }: AdminProps) {
   const { refresh: refreshCatalog } = useProducts();
-  const [activeTab, setActiveTab] = useState<"usuarios" | "productos" | "estadisticas" | "finanzas" | "reclamos" | "resenas" | "verificaciones">("usuarios");
+  const [activeTab, setActiveTab] = useState<"usuarios" | "productos" | "estadisticas" | "finanzas" | "reclamos" | "resenas" | "verificaciones" | "devoluciones">("usuarios");
 
   // ── Moderación de reseñas ──
   interface ReviewAdmin {
@@ -368,6 +369,11 @@ export function Admin({ onNavigate }: AdminProps) {
           <button onClick={() => setActiveTab("reclamos")} className={tabClass("reclamos")}>
             <span className="flex items-center gap-2">
               <AlertTriangle className="w-4 h-4" /> Reclamos ({claims.filter((c) => c.status === "OPEN").length})
+            </span>
+          </button>
+          <button onClick={() => setActiveTab("devoluciones")} className={tabClass("devoluciones")}>
+            <span className="flex items-center gap-2">
+              <Undo2 className="w-4 h-4" /> Devoluciones
             </span>
           </button>
           <button onClick={() => setActiveTab("verificaciones")} className={tabClass("verificaciones")}>
@@ -798,6 +804,7 @@ export function Admin({ onNavigate }: AdminProps) {
           )}
 
           {activeTab === "verificaciones" && <AdminVerificaciones />}
+          {activeTab === "devoluciones" && <AdminDevoluciones />}
 
           {/* RESEÑAS */}
           {activeTab === "resenas" && (

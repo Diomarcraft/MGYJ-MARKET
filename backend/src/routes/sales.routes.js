@@ -33,7 +33,7 @@ router.put("/shipping-settings", asyncHandler(async (req, res) => {
 router.get("/orders", asyncHandler(async (req, res) => {
   const [orders] = await pool.query(
     `SELECT DISTINCT o.* FROM orders o JOIN order_items oi ON oi.oit_order_id = o.ord_id
-     WHERE oi.oit_seller_id = ? AND o.ord_status IN ('PAID','COD_PENDING','REFUNDED')
+     WHERE oi.oit_seller_id = ? AND (o.ord_status IN ('PAID','COD_PENDING','REFUNDED') OR (o.ord_status = 'CANCELLED' AND o.ord_cancelled_at IS NOT NULL))
      ORDER BY o.ord_id DESC LIMIT 100`,
     [req.userId]
   );
@@ -75,6 +75,7 @@ router.get("/orders", asyncHandler(async (req, res) => {
         createdAt: o.ord_created_at,
         paidAt: o.ord_paid_at,
         deliveredAt: o.ord_delivered_at,
+        cancelledAt: o.ord_cancelled_at || null,
         buyerName: buyers[o.ord_buyer_id].name,
         // Datos de entrega: los necesita el vendedor para despachar.
         address: o.ord_address,

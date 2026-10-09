@@ -879,4 +879,57 @@ test("API de punta a punta", { skip: db.SKIP, timeout: 180000 }, async (t) => {
     assert.strictEqual((await call("DELETE", `/products/questions/${qid}`, { token: stk })).status, 200);
     assert.ok(!(await call("GET", `/products/${pid}/questions`)).body.questions.some((x) => x.id === qid));
   });
+
+  await t.test("cancelar antes del envío: anula la venta, devuelve stock y deja la devolución", async () => {
+    const payments = require("../src/services/payment.service");
+    const { afterPaid } = require("../src/controllers/payment.controller");
+    const v = await mkUser("cancelado", "vendedor", "ClaveCancela123");
+    const pid = await productModel.create({ sellerId: v.id, categoryId: catId("HOGAR"), name: "Lámpara de mesa", description: "x", price: 80000, stock: 4, images: [], specifications: [] });
+    const btk = (await login(buyer.email, buyer.password, "10.17.0.1")).body.token;
+    const vtk = (await login(v.email, v.password, "10.17.0.2")).body.token;
+    const comprar = async () => {
+      for (const it of (await call("GET", "/cart", { token: btk })).body.items || []) await call("DELETE", `/cart/items/${it.id}`, { token: btk });
+      await call("PUT", "/cart/items", { token: btk, body: { productId: pid, quantity: 2 } });
+      const co = await call("POST", "/payments/checkout", { token: btk, body: { address: "Calle 10 # 5-20", departmentCode: "11", cityCode: "11001", phone: "3001234567", paymentMethod: "online" } });
+      assert.strictEqual(co.status, 201, JSON.stringify(co.body));
+      await afterPaid(await payments.processWompiTransaction({ id: `tx-${co.body.reference}`, reference: co.body.reference, status: "APPROVED", amount_in_cents: co.body.amountInCents, currency: "COP", payment_method_type: "CARD" }, "WEBHOOK"));
+      return co.body;
+    };
+    const stockOf = async () => (await pool.query("SELECT prod_stock s FROM products WHERE prod_id = ?", [pid]))[0][0].s;
+
+    const o1 = await comprar();
+    assert.strictEqual(await stockOf(), 2);
+    const [[w1]] = await pool.query("SELECT wal_pending_balance p FROM seller_wallets WHERE wal_user_id = ?", [v.id]);
+    assert.ok(Number(w1.p) > 0);
+    // Otro usuario no puede cancelarlo.
+    assert.strictEqual((await call("POST", `/payments/orders/${o1.orderId}/cancel`, { token: vtk })).status, 404);
+    const b = sink.messages.length;
+    const cancel = await call("POST", `/payments/orders/${o1.orderId}/cancel`, { token: btk, body: { reason: "Me equivoqué de modelo" } });
+    assert.strictEqual(cancel.status, 200, JSON.stringify(cancel.body));
+    assert.strictEqual(cancel.body.refund, o1.total);
+    assert.strictEqual(await stockOf(), 4, "las unidades vuelven");
+    const [[w2]] = await pool.query("SELECT wal_pending_balance p FROM seller_wallets WHERE wal_user_id = ?", [v.id]);
+    assert.strictEqual(Number(w2.p), 0, "la venta (y el envío) se anulan");
+    await sink.next(b);
+    assert.strictEqual((await call("POST", `/payments/orders/${o1.orderId}/cancel`, { token: btk })).status, 409, "no dos veces");
+    const mine = (await call("GET", "/payments/orders", { token: btk })).body.orders.find((x) => Number(x.id) === Number(o1.orderId));
+    assert.strictEqual(mine.status, "CANCELLED");
+    assert.strictEqual(mine.refund.status, "PENDING");
+
+    // El admin hace la devolución y anota el comprobante.
+    const admin = await mkUser("devoluciones", "admin", "Clave.Devoluciones.1");
+    const atk = (await login(admin.email, admin.password, "10.17.0.3")).body.token;
+    const pend = (await call("GET", "/admin/refunds", { token: atk })).body.refunds.find((r) => r.orderId === Number(o1.orderId));
+    assert.strictEqual(pend.amount, o1.total);
+    assert.strictEqual((await call("PATCH", `/admin/refunds/${pend.id}`, { token: atk, body: { reference: "" } })).status, 400);
+    assert.strictEqual((await call("PATCH", `/admin/refunds/${pend.id}`, { token: atk, body: { reference: "TRF-123456" } })).status, 200);
+    assert.strictEqual((await call("GET", "/payments/orders", { token: btk })).body.orders.find((x) => Number(x.id) === Number(o1.orderId)).refund.status, "DONE");
+
+    // Ya enviado: no se puede cancelar.
+    const o2 = await comprar();
+    assert.strictEqual((await call("POST", `/sales/orders/${o2.orderId}/ship`, { token: vtk, body: { carrier: "Servientrega", trackingNumber: "999888" } })).status, 200);
+    const tarde = await call("POST", `/payments/orders/${o2.orderId}/cancel`, { token: btk });
+    assert.strictEqual(tarde.status, 409);
+    assert.match(tarde.body.error, /ya envió/);
+  });
 });

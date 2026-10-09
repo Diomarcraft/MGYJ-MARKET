@@ -14,6 +14,7 @@ interface Venta {
   paymentMethod: string;
   createdAt: string;
   deliveredAt: string | null;
+  cancelledAt?: string | null;
   buyerName: string;
   address: string;
   city: string;
@@ -153,12 +154,13 @@ export function MisVentas({ onNavigate }: MisVentasProps) {
                     </p>
                   </div>
                   <span className={`px-2.5 py-1 rounded-full text-xs font-semibold ${
-                    v.deliveredAt ? "bg-green-100 text-green-700"
+                    v.cancelledAt ? "bg-red-100 text-red-700"
+                      : v.deliveredAt ? "bg-green-100 text-green-700"
                       : v.status === "REFUNDED" ? "bg-muted text-muted-foreground"
                       : v.shipment ? "bg-[#2d7a3a]/10 text-[#2d7a3a]"
                       : "bg-amber-100 text-amber-800"
                   }`}>
-                    {v.deliveredAt ? "Entregado" : v.status === "REFUNDED" ? "Reembolsado" : v.shipment ? "Enviado" : "Por enviar"}
+                    {v.cancelledAt ? "Cancelado" : v.deliveredAt ? "Entregado" : v.status === "REFUNDED" ? "Reembolsado" : v.shipment ? "Enviado" : "Por enviar"}
                   </span>
                 </div>
 

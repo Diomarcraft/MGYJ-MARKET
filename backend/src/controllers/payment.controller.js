@@ -340,12 +340,19 @@ const getOrder = asyncHandler(async (req, res) => {
 const listMyOrders = asyncHandler(async (req, res) => {
   const orders = await orderModel.listByBuyer(req.userId);
   const ids = orders.map((o) => o.id);
-  const [sellers, claims, shipments] = await Promise.all([
+  const [sellers, claims, shipments, [refunds]] = await Promise.all([
     ratingModel.sellersForOrders(ids),
     claimService.latestClaimsForOrders(ids),
     orderModel.shipmentsForOrders(ids),
+    ids.length
+      ? pool.query(`SELECT oref_order_id, oref_amount, oref_status, oref_reference FROM order_refunds WHERE oref_order_id IN (?)`, [ids])
+      : Promise.resolve([[]]),
   ]);
-  res.json({ orders: orders.map((o) => ({ ...o, sellers: sellers[o.id] || [], claim: claims[o.id] || null, shipments: shipments[o.id] || [] })) });
+  const refundOf = (id) => {
+    const r = refunds.find((x) => Number(x.oref_order_id) === Number(id));
+    return r ? { amount: Number(r.oref_amount), status: r.oref_status, reference: r.oref_reference } : null;
+  };
+  res.json({ orders: orders.map((o) => ({ ...o, sellers: sellers[o.id] || [], claim: claims[o.id] || null, shipments: shipments[o.id] || [], refund: refundOf(o.id) })) });
 });
 
 // POST /orders/:id/ratings  { sellerId, score (1-5), comment? }
@@ -389,6 +396,22 @@ const shippingQuote = asyncHandler(async (req, res) => {
   const quote = await shippingService.quote(items, cityCode);
   const names = new Map(rows.map((r) => [String(r.prod_seller_id), r.user_is_company && r.user_company_name ? r.user_company_name : r.seller_name]));
   res.json({ total: quote.total, bySeller: quote.bySeller.map((b) => ({ ...b, sellerName: names.get(String(b.sellerId)) || "Vendedor" })) });
+});
+
+// POST /orders/:id/cancel { reason } — el comprador cancela antes del envío.
+const cancelOrder = asyncHandler(async (req, res) => {
+  const cancelService = require("../services/cancel.service");
+  const { order, refund, sellerIds } = await cancelService.cancelByBuyer(req.params.id, req.userId, req.body?.reason);
+  const money = refund ? ` Te devolvemos ${refund.toLocaleString("es-CO")} COP en hasta 5 días hábiles.` : "";
+  await notificationModel.create({ userId: req.userId, title: "Pedido cancelado", content: `Cancelaste el pedido #${order.ord_id}.${money}` });
+  const buyer = await userModel.findById(req.userId);
+  if (buyer) await emails.orderCancelledBuyer({ to: buyer.email, name: buyer.first_name, orderId: order.ord_id, refund });
+  for (const sellerId of sellerIds) {
+    await notificationModel.create({ userId: sellerId, title: "Pedido cancelado: no lo envíes", content: `El comprador canceló el pedido #${order.ord_id} antes del envío. Las unidades volvieron a tu inventario.` });
+    const seller = await userModel.findById(sellerId);
+    if (seller) await emails.orderCancelledSeller({ to: seller.email, name: seller.first_name, orderId: order.ord_id });
+  }
+  res.json({ ok: true, refund });
 });
 
 const config = asyncHandler(async (req, res) => {
@@ -475,4 +498,4 @@ async function notifySellers(order, buyerId, credited) {
   }
 }
 
-module.exports = { shippingQuote, rateSeller, openClaim, cancelClaim, afterPaid, createCheckout, confirmOrder, getOrderStatus, webhook, getOrder, listMyOrders, confirmDelivery, notifyDelivery, config };
+module.exports = { cancelOrder, shippingQuote, rateSeller, openClaim, cancelClaim, afterPaid, createCheckout, confirmOrder, getOrderStatus, webhook, getOrder, listMyOrders, confirmDelivery, notifyDelivery, config };

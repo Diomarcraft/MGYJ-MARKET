@@ -18,6 +18,7 @@ router.get("/orders", ctrl.listMyOrders);                // historial de compras
 router.post("/orders/:id/confirm", ctrl.confirmOrder);   // confirmar con la API de Wompi
 router.get("/orders/:id/status", ctrl.getOrderStatus);   // consultar estado del pago
 router.post("/orders/:id/delivered", ctrl.confirmDelivery); // el comprador confirma la entrega
+router.post("/orders/:id/cancel", ctrl.cancelOrder);         // cancelar antes del envío
 router.post("/orders/:id/ratings", ctrl.rateSeller);       // calificar al vendedor
 router.post("/orders/:id/claims", ctrl.openClaim);         // abrir un reclamo
 router.post("/claims/:id/cancel", ctrl.cancelClaim);       // retirar el reclamo

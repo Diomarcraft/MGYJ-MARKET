@@ -19,6 +19,8 @@ interface Order {
   items: { productId: number; name: string; quantity: number; unitPrice: number }[];
   sellers: { id: number; name: string; rated: boolean; score: number | null }[];
   shipments?: { sellerId: string; carrier: string; trackingNumber: string; note: string; shippedAt: string }[];
+  cancelledAt?: string | null;
+  refund?: { amount: number; status: "PENDING" | "DONE"; reference: string | null } | null;
   claim: {
     id: number;
     reasonLabel: string;
@@ -72,6 +74,9 @@ const STATUS_LABEL: Record<string, { text: string; cls: string }> = {
 // libera el dinero al vendedor; el backend decide si procede.
 export function MisCompras({ onNavigate }: MisComprasProps) {
   const [orders, setOrders] = useState<Order[]>([]);
+  const [cancelFor, setCancelFor] = useState<number | null>(null);
+  const [cancelReason, setCancelReason] = useState("");
+  const [cancelBusy, setCancelBusy] = useState(false);
   const [filtroElegido, setFiltro] = useState<string | null>(null);
   // Por defecto: "En curso" si hay pedidos en camino; si no, todas.
   const filtro = filtroElegido ?? (orders.some(FILTROS[0].test) ? "curso" : "todas");
@@ -213,6 +218,8 @@ export function MisCompras({ onNavigate }: MisComprasProps) {
               const canClaim = (o.status === "PAID" || o.status === "COD_PENDING") && !o.deliveredAt && !openClaim && o.claim?.status !== "RESOLVED_REFUND";
               const claimKey = o.claim?.status === "OPEN" && o.status === "COD_PENDING" ? "OPEN_COD" : o.claim?.status ?? "";
               const canRate = o.status === "PAID" || o.status === "COD_PENDING";
+              // Cancelar: mientras ningún vendedor lo haya enviado.
+              const canCancel = canConfirm && !(o.shipments ?? []).length;
               return (
                 <div key={o.id} className="bg-white rounded-2xl shadow-sm border border-border p-5">
                   <div className="flex items-start justify-between gap-3 mb-3">
@@ -221,7 +228,7 @@ export function MisCompras({ onNavigate }: MisComprasProps) {
                       <p className="text-xs text-muted-foreground">{new Date(o.createdAt).toLocaleString("es-CO")}</p>
                     </div>
                     <span className={`px-2 py-1 rounded-full text-xs font-medium ${o.deliveredAt ? "bg-green-100 text-green-700" : label.cls}`}>
-                      {o.deliveredAt ? "Entregado" : (o.shipments ?? []).length && (o.status === "PAID" || o.status === "COD_PENDING") ? "Enviado" : label.text}
+                      {o.cancelledAt ? "Cancelado" : o.deliveredAt ? "Entregado" : (o.shipments ?? []).length && (o.status === "PAID" || o.status === "COD_PENDING") ? "Enviado" : label.text}
                     </span>
                   </div>
 
@@ -329,6 +336,55 @@ export function MisCompras({ onNavigate }: MisComprasProps) {
                           Retirar reclamo (el problema se solucionó)
                         </button>
                       )}
+                    </div>
+                  )}
+                  {o.cancelledAt && (
+                    <p className="mt-3 text-sm bg-muted rounded-lg p-3">
+                      Cancelaste este pedido.{" "}
+                      {o.refund && (o.refund.status === "DONE"
+                        ? <>Te devolvimos <strong>{cop(o.refund.amount)}</strong> (comprobante {o.refund.reference}).</>
+                        : <>Te devolveremos <strong>{cop(o.refund.amount)}</strong> en hasta 5 días hábiles.</>)}
+                    </p>
+                  )}
+                  {canCancel && cancelFor !== o.id && (
+                    <button onClick={() => { setCancelFor(o.id); setCancelReason(""); }} className="mt-3 mr-4 text-xs text-muted-foreground hover:text-red-700 hover:underline">
+                      Cancelar pedido
+                    </button>
+                  )}
+                  {cancelFor === o.id && (
+                    <div className="mt-3 p-3 rounded-lg border border-red-200 bg-red-50 space-y-2">
+                      <p className="text-sm text-red-900">
+                        ¿Cancelar el pedido #{o.id}? Le avisaremos al vendedor para que no lo envíe
+                        {o.status === "COD_PENDING" ? " y te devolveremos lo que pagaste por el envío." : " y te devolveremos lo que pagaste."}
+                      </p>
+                      <input
+                        value={cancelReason}
+                        onChange={(e) => setCancelReason(e.target.value)}
+                        maxLength={255}
+                        placeholder="Motivo (opcional)"
+                        aria-label="Motivo de la cancelación"
+                        className="w-full px-3 py-2 text-sm bg-white rounded-lg border border-border"
+                      />
+                      <div className="flex gap-2 justify-end">
+                        <button onClick={() => setCancelFor(null)} className="px-3 py-1.5 text-sm rounded-lg border border-border bg-white">No, mantener</button>
+                        <button
+                          disabled={cancelBusy}
+                          onClick={async () => {
+                            setCancelBusy(true);
+                            try {
+                              await api.post(`/payments/orders/${o.id}/cancel`, { reason: cancelReason });
+                              setCancelFor(null);
+                              await load();
+                            } catch (err) {
+                              alert(err instanceof ApiError ? err.message : "No se pudo cancelar.");
+                            }
+                            setCancelBusy(false);
+                          }}
+                          className="px-3 py-1.5 text-sm rounded-lg bg-red-600 text-white disabled:opacity-50"
+                        >
+                          {cancelBusy ? "Cancelando…" : "Sí, cancelar"}
+                        </button>
+                      </div>
                     </div>
                   )}
                   {canClaim && claimFor !== o.id && (

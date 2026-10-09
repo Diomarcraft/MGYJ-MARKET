@@ -1,6 +1,7 @@
 const router = require("express").Router();
 const ctrl = require("../controllers/admin.controller");
 const { requireAuth, requireRole } = require("../middlewares/auth.middleware");
+const { asyncHandler } = require("../middlewares/error.middleware");
 
 router.use(requireAuth, requireRole("admin"), require("../controllers/twoFactor.controller").requireAdmin2fa);
 router.get("/overview", ctrl.overview);
@@ -19,9 +20,24 @@ router.patch("/claims/:id", ctrl.resolveClaim);
 router.get("/reviews", ctrl.listReviews);
 router.delete("/reviews/:id", ctrl.deleteReview);
 
+// Devoluciones de pedidos cancelados por el comprador (cancel.service.js).
+router.get("/refunds", asyncHandler(async (req, res) => {
+  res.json({ refunds: await require("../services/cancel.service").listRefunds(req.query.status || "PENDING") });
+}));
+router.patch("/refunds/:id(\\d+)", asyncHandler(async (req, res) => {
+  const row = await require("../services/cancel.service").resolveRefund(req.params.id, req.userId, req.body?.reference);
+  const buyer = await require("../models/user.model").findById(row.oref_buyer_id);
+  await require("../models/notification.model").create({
+    userId: row.oref_buyer_id,
+    title: "Devolución realizada",
+    content: `Ya te devolvimos $${Number(row.oref_amount).toLocaleString("es-CO")} COP del pedido #${row.oref_order_id}. Comprobante: ${row.oref_reference}.`,
+  });
+  if (buyer) await require("../services/emails.service").refundDone({ to: buyer.email, name: buyer.first_name, orderId: row.oref_order_id, amount: Number(row.oref_amount), reference: row.oref_reference });
+  res.json({ ok: true });
+}));
+
 // Verificación de identidad de vendedores (ver verification.service.js).
 const verification = require("../services/verification.service");
-const { asyncHandler } = require("../middlewares/error.middleware");
 router.get("/verifications", asyncHandler(async (req, res) => {
   res.json({ verifications: await verification.listForAdmin(req.query.status || "PENDING") });
 }));

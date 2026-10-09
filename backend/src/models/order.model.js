@@ -61,6 +61,7 @@ function rowToOrder(row) {
     createdAt: row.ord_created_at,
     paidAt: row.ord_paid_at || null,
     deliveredAt: row.ord_delivered_at || null,
+    cancelledAt: row.ord_cancelled_at || null,
   };
 }
 

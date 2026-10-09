@@ -155,4 +155,32 @@ function verificationResult({ to, name, approved, note }) {
   }));
 }
 
-module.exports = { layout, purchaseConfirmed, saleNotice, orderShipped, deliveryConfirmed, passwordReset, verificationResult };
+// ── Pedido cancelado antes del envío ─────────────────────────
+function orderCancelledBuyer({ to, name, orderId, refund }) {
+  const url = link("/mis-compras");
+  return send(to, `Cancelaste el pedido #${orderId}`, layout({
+    greeting: `Hola${name ? " " + name : ""}:`,
+    intro: `Tu pedido #${orderId} quedó cancelado y avisamos al vendedor para que no lo envíe.`,
+    blocks: refund ? [{ table: [["Te devolvemos", cop(refund)]] }, "La devolución se hace al mismo medio de pago en un plazo de hasta 5 días hábiles. Te avisaremos cuando quede hecha."] : [],
+    button: url && { label: "Ver mis compras", url },
+  }));
+}
+
+function orderCancelledSeller({ to, name, orderId }) {
+  const url = link("/mis-ventas");
+  return send(to, `Pedido #${orderId} cancelado: no lo envíes`, layout({
+    greeting: `Hola${name ? " " + name : ""}:`,
+    intro: `El comprador canceló el pedido #${orderId} antes del envío. Las unidades volvieron a tu inventario y la venta se anuló en tu billetera.`,
+    button: url && { label: "Ver mis ventas", url },
+  }));
+}
+
+function refundDone({ to, name, orderId, amount, reference }) {
+  return send(to, `Devolución del pedido #${orderId} realizada`, layout({
+    greeting: `Hola${name ? " " + name : ""}:`,
+    intro: `Ya hicimos la devolución de tu pedido cancelado #${orderId}.`,
+    blocks: [{ table: [["Valor", cop(amount)], ["Comprobante", reference]] }, "Según tu banco, puede tardar unos días en verse en tu cuenta."],
+  }));
+}
+
+module.exports = { layout, purchaseConfirmed, saleNotice, orderShipped, deliveryConfirmed, passwordReset, verificationResult, orderCancelledBuyer, orderCancelledSeller, refundDone };
