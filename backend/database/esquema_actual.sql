@@ -38,11 +38,12 @@ CREATE TABLE `cart_items` (
   `cari_id` bigint NOT NULL AUTO_INCREMENT,
   `cari_cart_id` bigint NOT NULL,
   `cari_prod_id` bigint NOT NULL,
+  `cari_variant_id` bigint NOT NULL DEFAULT '0',
   `cari_quantity` int NOT NULL DEFAULT '1',
   `cari_unit_price` decimal(12,2) NOT NULL,
   `cari_created_at` datetime(6) DEFAULT CURRENT_TIMESTAMP(6),
   PRIMARY KEY (`cari_id`),
-  UNIQUE KEY `cari_cart_id` (`cari_cart_id`,`cari_prod_id`),
+  UNIQUE KEY `cari_cart_prod_var_uq` (`cari_cart_id`,`cari_prod_id`,`cari_variant_id`),
   KEY `cari_prod_id` (`cari_prod_id`),
   CONSTRAINT `cart_items_ibfk_1` FOREIGN KEY (`cari_cart_id`) REFERENCES `carts` (`cart_id`) ON DELETE CASCADE ON UPDATE CASCADE,
   CONSTRAINT `cart_items_ibfk_2` FOREIGN KEY (`cari_prod_id`) REFERENCES `products` (`prod_id`) ON DELETE RESTRICT ON UPDATE CASCADE,
@@ -130,6 +131,43 @@ CREATE TABLE `conversations` (
   KEY `conv_seller_id` (`conv_seller_id`),
   CONSTRAINT `conversations_ibfk_1` FOREIGN KEY (`conv_buyer_id`) REFERENCES `users` (`user_id`) ON DELETE RESTRICT ON UPDATE CASCADE,
   CONSTRAINT `conversations_ibfk_2` FOREIGN KEY (`conv_seller_id`) REFERENCES `users` (`user_id`) ON DELETE RESTRICT ON UPDATE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+DROP TABLE IF EXISTS `coupon_redemptions`;
+CREATE TABLE `coupon_redemptions` (
+  `cred_id` bigint NOT NULL AUTO_INCREMENT,
+  `cred_coupon_id` bigint NOT NULL,
+  `cred_user_id` bigint NOT NULL,
+  `cred_order_id` bigint NOT NULL,
+  `cred_amount` int NOT NULL,
+  `cred_status` enum('PENDING','USED','RELEASED') COLLATE utf8mb4_unicode_ci NOT NULL DEFAULT 'PENDING',
+  `cred_created_at` datetime(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
+  PRIMARY KEY (`cred_id`),
+  UNIQUE KEY `cred_order_uq` (`cred_order_id`),
+  KEY `cred_coupon_status_idx` (`cred_coupon_id`,`cred_status`),
+  KEY `cred_user_idx` (`cred_user_id`,`cred_coupon_id`),
+  CONSTRAINT `fk_cred_coupon` FOREIGN KEY (`cred_coupon_id`) REFERENCES `coupons` (`cpn_id`) ON UPDATE CASCADE,
+  CONSTRAINT `fk_cred_order` FOREIGN KEY (`cred_order_id`) REFERENCES `orders` (`ord_id`) ON DELETE CASCADE ON UPDATE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+DROP TABLE IF EXISTS `coupons`;
+CREATE TABLE `coupons` (
+  `cpn_id` bigint NOT NULL AUTO_INCREMENT,
+  `cpn_code` varchar(30) COLLATE utf8mb4_unicode_ci NOT NULL,
+  `cpn_description` varchar(150) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+  `cpn_type` enum('PERCENT','FIXED') COLLATE utf8mb4_unicode_ci NOT NULL,
+  `cpn_value` int NOT NULL,
+  `cpn_min_subtotal` int NOT NULL DEFAULT '0',
+  `cpn_max_discount` int DEFAULT NULL,
+  `cpn_starts_at` datetime(6) DEFAULT NULL,
+  `cpn_ends_at` datetime(6) DEFAULT NULL,
+  `cpn_max_uses` int DEFAULT NULL,
+  `cpn_max_uses_per_user` int NOT NULL DEFAULT '1',
+  `cpn_is_active` tinyint(1) NOT NULL DEFAULT '1',
+  `cpn_created_by` bigint DEFAULT NULL,
+  `cpn_created_at` datetime(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
+  PRIMARY KEY (`cpn_id`),
+  UNIQUE KEY `cpn_code_uq` (`cpn_code`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 DROP TABLE IF EXISTS `document_types`;
@@ -271,6 +309,8 @@ CREATE TABLE `order_items` (
   `oit_id` bigint NOT NULL AUTO_INCREMENT,
   `oit_order_id` bigint NOT NULL,
   `oit_product_id` bigint NOT NULL,
+  `oit_variant_id` bigint DEFAULT NULL,
+  `oit_variant_label` varchar(90) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
   `oit_seller_id` bigint DEFAULT NULL,
   `oit_quantity` int NOT NULL,
   `oit_unit_price` bigint NOT NULL,
@@ -282,6 +322,26 @@ CREATE TABLE `order_items` (
   CONSTRAINT `fk_order_items_order` FOREIGN KEY (`oit_order_id`) REFERENCES `orders` (`ord_id`) ON DELETE CASCADE,
   CONSTRAINT `fk_order_items_product` FOREIGN KEY (`oit_product_id`) REFERENCES `products` (`prod_id`),
   CONSTRAINT `fk_order_items_withdrawal` FOREIGN KEY (`oit_withdrawal_id`) REFERENCES `withdrawals` (`wdrl_id`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+DROP TABLE IF EXISTS `order_refunds`;
+CREATE TABLE `order_refunds` (
+  `oref_id` bigint NOT NULL AUTO_INCREMENT,
+  `oref_order_id` bigint NOT NULL,
+  `oref_buyer_id` bigint NOT NULL,
+  `oref_amount` bigint NOT NULL,
+  `oref_origin` varchar(20) COLLATE utf8mb4_unicode_ci NOT NULL,
+  `oref_status` enum('PENDING','DONE') COLLATE utf8mb4_unicode_ci NOT NULL DEFAULT 'PENDING',
+  `oref_reference` varchar(100) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+  `oref_processed_by` bigint DEFAULT NULL,
+  `oref_processed_at` datetime(6) DEFAULT NULL,
+  `oref_created_at` datetime(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
+  PRIMARY KEY (`oref_id`),
+  UNIQUE KEY `oref_order_origin_uq` (`oref_order_id`,`oref_origin`),
+  KEY `oref_status_idx` (`oref_status`),
+  KEY `fk_oref_buyer` (`oref_buyer_id`),
+  CONSTRAINT `fk_oref_buyer` FOREIGN KEY (`oref_buyer_id`) REFERENCES `users` (`user_id`) ON UPDATE CASCADE,
+  CONSTRAINT `fk_oref_order` FOREIGN KEY (`oref_order_id`) REFERENCES `orders` (`ord_id`) ON UPDATE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 DROP TABLE IF EXISTS `order_seller_ratings`;
@@ -319,6 +379,18 @@ CREATE TABLE `order_shipments` (
   CONSTRAINT `fk_shp_seller` FOREIGN KEY (`shp_seller_id`) REFERENCES `users` (`user_id`) ON DELETE CASCADE ON UPDATE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
+DROP TABLE IF EXISTS `order_shipping_charges`;
+CREATE TABLE `order_shipping_charges` (
+  `osc_order_id` bigint NOT NULL,
+  `osc_seller_id` bigint NOT NULL,
+  `osc_amount` int NOT NULL,
+  `osc_rule` varchar(12) COLLATE utf8mb4_unicode_ci NOT NULL,
+  PRIMARY KEY (`osc_order_id`,`osc_seller_id`),
+  KEY `fk_osc_seller` (`osc_seller_id`),
+  CONSTRAINT `fk_osc_order` FOREIGN KEY (`osc_order_id`) REFERENCES `orders` (`ord_id`) ON DELETE CASCADE ON UPDATE CASCADE,
+  CONSTRAINT `fk_osc_seller` FOREIGN KEY (`osc_seller_id`) REFERENCES `users` (`user_id`) ON UPDATE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
 DROP TABLE IF EXISTS `orders`;
 CREATE TABLE `orders` (
   `ord_id` bigint NOT NULL AUTO_INCREMENT,
@@ -326,6 +398,7 @@ CREATE TABLE `orders` (
   `ord_status` varchar(20) COLLATE utf8mb4_unicode_ci NOT NULL DEFAULT 'PENDING',
   `ord_subtotal` bigint NOT NULL,
   `ord_shipping` bigint NOT NULL DEFAULT '0',
+  `ord_discount` bigint NOT NULL DEFAULT '0',
   `ord_total` bigint NOT NULL,
   `ord_amount_in_cents` bigint DEFAULT NULL,
   `ord_stock_reserved` tinyint NOT NULL DEFAULT '0',
@@ -341,6 +414,8 @@ CREATE TABLE `orders` (
   `ord_delivered_by` bigint DEFAULT NULL,
   `ord_created_at` datetime(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
   `ord_updated_at` datetime(6) DEFAULT NULL ON UPDATE CURRENT_TIMESTAMP(6),
+  `ord_cancelled_at` datetime(6) DEFAULT NULL,
+  `ord_cancel_reason` varchar(255) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
   PRIMARY KEY (`ord_id`),
   UNIQUE KEY `ord_wompi_reference_UNIQUE` (`ord_wompi_reference`),
   KEY `fk_orders_buyer_idx` (`ord_buyer_id`),
@@ -449,6 +524,37 @@ CREATE TABLE `platform_settings` (
   CONSTRAINT `fk_pset_user` FOREIGN KEY (`pset_changed_by`) REFERENCES `users` (`user_id`)
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
+DROP TABLE IF EXISTS `product_questions`;
+CREATE TABLE `product_questions` (
+  `pq_id` bigint NOT NULL AUTO_INCREMENT,
+  `pq_prod_id` bigint NOT NULL,
+  `pq_user_id` bigint NOT NULL,
+  `pq_question` varchar(500) COLLATE utf8mb4_unicode_ci NOT NULL,
+  `pq_answer` varchar(1000) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+  `pq_answered_at` datetime(6) DEFAULT NULL,
+  `pq_is_hidden` tinyint(1) NOT NULL DEFAULT '0',
+  `pq_created_at` datetime(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
+  PRIMARY KEY (`pq_id`),
+  KEY `pq_prod_idx` (`pq_prod_id`,`pq_is_hidden`,`pq_id`),
+  KEY `pq_user_idx` (`pq_user_id`),
+  CONSTRAINT `fk_pq_prod` FOREIGN KEY (`pq_prod_id`) REFERENCES `products` (`prod_id`) ON DELETE CASCADE ON UPDATE CASCADE,
+  CONSTRAINT `fk_pq_user` FOREIGN KEY (`pq_user_id`) REFERENCES `users` (`user_id`) ON DELETE CASCADE ON UPDATE CASCADE
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+DROP TABLE IF EXISTS `product_variants`;
+CREATE TABLE `product_variants` (
+  `pvar_id` bigint NOT NULL AUTO_INCREMENT,
+  `pvar_prod_id` bigint NOT NULL,
+  `pvar_value1` varchar(40) COLLATE utf8mb4_unicode_ci NOT NULL,
+  `pvar_value2` varchar(40) COLLATE utf8mb4_unicode_ci NOT NULL DEFAULT '',
+  `pvar_stock` int NOT NULL DEFAULT '0',
+  `pvar_is_active` tinyint(1) NOT NULL DEFAULT '1',
+  PRIMARY KEY (`pvar_id`),
+  UNIQUE KEY `pvar_combo_uq` (`pvar_prod_id`,`pvar_value1`,`pvar_value2`),
+  CONSTRAINT `fk_pvar_prod` FOREIGN KEY (`pvar_prod_id`) REFERENCES `products` (`prod_id`) ON DELETE CASCADE ON UPDATE CASCADE,
+  CONSTRAINT `pvar_stock_chk` CHECK ((`pvar_stock` >= 0))
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
 DROP TABLE IF EXISTS `products`;
 CREATE TABLE `products` (
   `prod_id` bigint NOT NULL AUTO_INCREMENT,
@@ -469,6 +575,8 @@ CREATE TABLE `products` (
   `prod_updated_at` datetime(6) DEFAULT NULL ON UPDATE CURRENT_TIMESTAMP(6),
   `prod_updated_by` bigint DEFAULT NULL,
   `prod_deleted_at` datetime(6) DEFAULT NULL,
+  `prod_variant_label1` varchar(30) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+  `prod_variant_label2` varchar(30) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
   PRIMARY KEY (`prod_id`),
   UNIQUE KEY `prod_code` (`prod_code`),
   KEY `prod_seller_id` (`prod_seller_id`),
@@ -610,7 +718,8 @@ DROP TABLE IF EXISTS `seller_sales`;
 CREATE TABLE `seller_sales` (
   `sale_id` bigint NOT NULL AUTO_INCREMENT,
   `sale_order_id` bigint NOT NULL,
-  `sale_order_item_id` bigint NOT NULL,
+  `sale_order_item_id` bigint DEFAULT NULL,
+  `sale_kind` varchar(10) COLLATE utf8mb4_unicode_ci NOT NULL DEFAULT 'ITEM',
   `sale_payment_id` bigint NOT NULL,
   `sale_wompi_transaction_id` varchar(64) COLLATE utf8mb4_unicode_ci NOT NULL,
   `sale_buyer_id` bigint NOT NULL,
@@ -631,12 +740,24 @@ CREATE TABLE `seller_sales` (
   KEY `fk_sales_seller_idx` (`sale_seller_id`,`sale_status`),
   KEY `fk_sales_buyer_idx` (`sale_buyer_id`),
   KEY `sale_order_status_idx` (`sale_order_id`,`sale_status`),
+  KEY `sale_kind_idx` (`sale_order_id`,`sale_seller_id`,`sale_kind`),
   CONSTRAINT `fk_sales_buyer` FOREIGN KEY (`sale_buyer_id`) REFERENCES `users` (`user_id`),
   CONSTRAINT `fk_sales_item` FOREIGN KEY (`sale_order_item_id`) REFERENCES `order_items` (`oit_id`),
   CONSTRAINT `fk_sales_order` FOREIGN KEY (`sale_order_id`) REFERENCES `orders` (`ord_id`),
   CONSTRAINT `fk_sales_payment` FOREIGN KEY (`sale_payment_id`) REFERENCES `payments` (`pay_id`),
   CONSTRAINT `fk_sales_seller` FOREIGN KEY (`sale_seller_id`) REFERENCES `users` (`user_id`),
   CONSTRAINT `seller_sales_chk_1` CHECK ((`sale_gross_amount` = (`sale_commission_amount` + `sale_net_amount`)))
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
+DROP TABLE IF EXISTS `seller_shipping`;
+CREATE TABLE `seller_shipping` (
+  `ssh_seller_id` bigint NOT NULL,
+  `ssh_national_cop` int NOT NULL,
+  `ssh_local_cop` int NOT NULL,
+  `ssh_free_from_cop` int DEFAULT NULL,
+  `ssh_updated_at` datetime(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6) ON UPDATE CURRENT_TIMESTAMP(6),
+  PRIMARY KEY (`ssh_seller_id`),
+  CONSTRAINT `fk_ssh_seller` FOREIGN KEY (`ssh_seller_id`) REFERENCES `users` (`user_id`) ON DELETE CASCADE ON UPDATE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
 DROP TABLE IF EXISTS `seller_verifications`;

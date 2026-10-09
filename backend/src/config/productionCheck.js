@@ -24,6 +24,8 @@ function check(env = process.env) {
   if (!env.TRUST_PROXY) avisos.push("TRUST_PROXY no definido: si usas Nginx/Caddy/balanceador, pon TRUST_PROXY=1 para que las IPs (límites de intentos) sean las reales.");
   if (!/^[0-9a-fA-F]{64}$/.test(env.PAYOUT_ENCRYPTION_KEY || "")) graves.push("PAYOUT_ENCRYPTION_KEY no es válida (64 caracteres hex).");
   if ((env.JWT_SECRET || "").length < 32) graves.push("JWT_SECRET es muy corto (usa 64+ caracteres aleatorios).");
+  if (env.SELLER_VERIFICATION_REQUIRED === "false") graves.push("SELLER_VERIFICATION_REQUIRED=false: los vendedores pueden retirar sin verificar su identidad.");
+  if (!env.SENTRY_DSN) avisos.push("SENTRY_DSN no configurado: si algo falla, solo te enterarás por los clientes (ver DEPLOY.md, monitoreo).");
 
   return { graves, avisos };
 }

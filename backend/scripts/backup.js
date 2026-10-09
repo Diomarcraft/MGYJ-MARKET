@@ -124,11 +124,19 @@ async function run() {
     fs.cpSync(UPLOADS, path.join(target, "uploads"), { recursive: true });
     console.log("✅ Imágenes copiadas →", path.join(target, "uploads"));
   }
+  // Documentos de verificación de vendedores (ya van cifrados; sin
+  // PAYOUT_ENCRYPTION_KEY no se pueden abrir: guárdala aparte).
+  const PRIVATE = path.resolve(process.env.PRIVATE_UPLOADS_DIR || path.join(__dirname, "../private_uploads"));
+  if (fs.existsSync(PRIVATE)) {
+    fs.cpSync(PRIVATE, path.join(target, "private_uploads"), { recursive: true });
+    console.log("✅ Documentos cifrados copiados →", path.join(target, "private_uploads"));
+  }
   fs.writeFileSync(path.join(target, "LEEME.txt"),
     `Copia de MGYJ MARKET del ${now.toLocaleString("es-CO")}\n` +
     `Base: ${DB.database}\n\nRestaurar la base (en una base NUEVA o vacía):\n` +
     `  cd backend && npm run backup:restore -- "${target}" nombre_base_destino\n` +
-    `Restaurar imágenes: copia la carpeta uploads/ dentro de backend/ (o de UPLOADS_DIR).\n`);
+    `Restaurar imágenes: copia la carpeta uploads/ dentro de backend/ (o de UPLOADS_DIR).\n` +
+    `Documentos de vendedores: copia private_uploads/ dentro de backend/; necesitas la misma PAYOUT_ENCRYPTION_KEY.\n`);
   removeOld();
   return target;
 }

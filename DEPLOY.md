@@ -42,10 +42,16 @@ sudo mysql_secure_installation
 ### Base de datos y usuario propio (no uses root)
 
 ```bash
+# Recomendado: empezar LIMPIO (sin los usuarios, productos y pedidos de prueba).
+# Opción A — desde tu PC (copia la estructura de tu base de desarrollo):
+#   cd backend && npm run db:init-produccion -- mgyj_market_db tu-correo@dominio.co "Tu Nombre"
+#   (crea la base, los catálogos y tu usuario admin con una contraseña temporal)
+#   y luego la llevas al servidor con npm run backup / backup:restore.
+# Opción B — en el servidor, desde el esquema de referencia del repositorio:
 sudo mysql -e "CREATE DATABASE mgyj_market_db CHARACTER SET utf8mb4 COLLATE utf8mb4_unicode_ci"
-# Si traes datos de tu PC: haz `npm run backup` allá, copia la carpeta y restaura:
-#   npm run backup:restore -- <carpeta> mgyj_market_db
-# Si empiezas de cero: importa los .sql base de backend/database/ (schema) en orden.
+sudo mysql mgyj_market_db < backend/database/esquema_actual.sql
+#   (después crea tu cuenta en la web y conviértela en admin desde MySQL:
+#    UPDATE users_roles SET role_id = (SELECT role_id FROM roles WHERE role_code='ADMIN') WHERE user_id = <tu id>;)
 
 # Usuario de la app: edita la contraseña dentro del archivo antes de correrlo
 sudo mysql < backend/database/usuario_produccion.sql
@@ -221,6 +227,27 @@ En Windows (si el servidor fuera Windows): Programador de tareas → Acción `np
 
 ---
 
+## 6b. Monitoreo de errores (Sentry)
+
+1. 👤 Crea una cuenta gratis en <https://sentry.io> y dos proyectos: "Node.js" (servidor) y "React" (navegador).
+2. En `backend/.env`: `SENTRY_DSN=<DSN del proyecto Node>`.
+3. En `figma_frontend/.env.production`: `VITE_SENTRY_DSN=<DSN del proyecto React>` y vuelve a compilar (`npm run build`).
+4. Sentry te envía un correo cuando algo falla. No recibe contraseñas, tokens, direcciones ni cuerpos de las peticiones.
+
+## 6c. Estadísticas de visitas (opcional, Plausible)
+
+Cuenta en <https://plausible.io> (de pago, sin cookies). Pon `VITE_PLAUSIBLE_DOMAIN=tu-dominio` (frontend, recompilar) y
+`PLAUSIBLE_DOMAIN=tu-dominio` (backend). El aviso y la política de cookies se actualizan solos y se vuelve a preguntar a
+todos; solo se cuentan las visitas de quien pulse "Aceptar".
+
+## 6d. Operación diaria del administrador
+
+- **Verificaciones** (panel admin → Verificaciones): aprueba o rechaza la identidad de cada vendedor antes de su primer retiro.
+- **Devoluciones** (panel admin → Devoluciones): pedidos que el comprador canceló antes del envío. La venta ya se anuló sola;
+  devuelve el dinero (Wompi → Transacciones → la transacción, o transferencia) y anota el comprobante.
+- **Retiros** (con `PAYOUT_MODE=manual`): transfiere y márcalos como pagados.
+- **Cupones** (panel admin → Cupones): el descuento lo asume la plataforma, no el vendedor.
+
 ## 7. Buscadores (SEO)
 
 - `https://mgyjmarket.co/robots.txt` y `https://mgyjmarket.co/sitemap.xml` se generan solos (usan `FRONTEND_URL`).
@@ -247,6 +274,8 @@ pm2 restart mgyj
 | Comando (en `backend/`) | Para qué |
 |---|---|
 | `npm run db:migrate` | Aplica migraciones nuevas (seguras de repetir) |
+| `npm run db:schema-snapshot` | Regenera `database/esquema_actual.sql` después de una migración (súbelo a git) |
+| `npm run db:init-produccion` | Crea una base limpia con catálogos y un admin |
 | `npm run backup` / `npm run backup:restore` | Copias de seguridad |
 | `npm run images:optimize` | Comprime las fotos ya subidas (las nuevas se comprimen solas) |
 | `npm test` / `npm run test:db` | Pruebas automáticas |

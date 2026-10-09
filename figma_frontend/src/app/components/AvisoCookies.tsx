@@ -76,7 +76,7 @@ export function AvisoCookies() {
         <div>
           <p id="aviso-cookies-titulo" className="font-semibold text-foreground mb-1">Usamos solo lo necesario</p>
           <p id="aviso-cookies-texto" className="text-sm text-muted-foreground">
-            Guardamos en tu navegador tu sesión, tu carrito y el pago en curso para que la tienda funcione.
+            Guardamos en tu navegador tu sesión, tu carrito y el pago en curso para que la tienda funcione.{" "}
             {ANALITICA_ACTIVA
               ? "Si aceptas, contamos visitas de forma anónima con Plausible (sin cookies ni datos personales); con \"Solo esenciales\" no lo hacemos. No usamos publicidad. Al pagar, Wompi puede usar sus propias cookies."
               : "No usamos cookies de publicidad ni de analítica. Al pagar, Wompi puede usar sus propias cookies."}{" "}
