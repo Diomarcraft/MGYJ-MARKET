@@ -20,6 +20,7 @@ import { useUser } from "../context/UserContext";
 import { EspecificacionesGrid } from "./EspecificacionesTecnicas";
 import { api, ApiError } from "../../lib/api";
 import { useFavorites } from "../context/FavoritesContext";
+import { PreguntasProducto } from "./PreguntasProducto";
 
 interface DetalleProductoProps {
   onNavigate: (view: string) => void;
@@ -601,6 +602,17 @@ export function DetalleProducto({ onNavigate, productId, isVisitor }: DetallePro
             </div>
           </div>
         </motion.div>
+
+        {/* Preguntas públicas al vendedor */}
+        <div className="mt-6">
+          <PreguntasProducto
+            productId={product.id}
+            sellerId={product.sellerId}
+            currentUserId={isVisitor ? undefined : currentUser?.id}
+            isAdmin={currentUser?.rol === "admin"}
+            onLogin={() => onNavigate("login")}
+          />
+        </div>
 
         {/* Reseñas */}
         <motion.div

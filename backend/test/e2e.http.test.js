@@ -851,4 +851,32 @@ test("API de punta a punta", { skip: db.SKIP, timeout: 180000 }, async (t) => {
     const after = (await call("GET", "/cart", { token: btk })).body.items;
     assert.strictEqual(after.find((i) => i.variantLabel.includes("Azul")).available, false);
   });
+
+  await t.test("preguntas públicas: preguntar, responder, sin datos de contacto", async () => {
+    const pid = ids["Televisor LG 55 pulgadas"];
+    const btk = (await login(buyer.email, buyer.password, "10.16.0.1")).body.token;
+    const stk = (await login(seller.email, seller.password, "10.16.0.2")).body.token;
+    assert.strictEqual((await call("POST", `/products/${pid}/questions`, { body: { question: "¿Tiene garantía?" } })).status, 401);
+    assert.match((await call("POST", `/products/${pid}/questions`, { token: btk, body: { question: "Escríbeme al 300 123 4567" } })).body.error, /teléfonos/);
+    assert.match((await call("POST", `/products/${pid}/questions`, { token: btk, body: { question: "mi correo es yo@test.co" } })).body.error, /correos/);
+    assert.strictEqual((await call("POST", `/products/${pid}/questions`, { token: stk, body: { question: "¿Me compro a mí mismo?" } })).status, 400);
+    const asked = await call("POST", `/products/${pid}/questions`, { token: btk, body: { question: "¿Tiene garantía de fábrica?" } });
+    assert.strictEqual(asked.status, 201);
+    const qid = asked.body.id;
+
+    // El comprador no puede responder; el vendedor sí, una sola vez.
+    assert.strictEqual((await call("POST", `/products/questions/${qid}/answer`, { token: btk, body: { answer: "Sí" } })).status, 403);
+    assert.strictEqual((await call("POST", `/products/questions/${qid}/answer`, { token: stk, body: { answer: "Sí, 1 año con LG." } })).status, 200);
+    assert.strictEqual((await call("POST", `/products/questions/${qid}/answer`, { token: stk, body: { answer: "Otra" } })).status, 409);
+
+    // Público: se ve sin sesión, con nombre corto de quien preguntó.
+    const list = await call("GET", `/products/${pid}/questions`);
+    const q = list.body.questions.find((x) => x.id === qid);
+    assert.strictEqual(q.answer, "Sí, 1 año con LG.");
+    assert.match(q.askedBy, /^cliente [A-Z]\.$/i);
+    // Quien preguntó ya no puede borrarla (tiene respuesta); el vendedor sí la oculta.
+    assert.strictEqual((await call("DELETE", `/products/questions/${qid}`, { token: btk })).status, 403);
+    assert.strictEqual((await call("DELETE", `/products/questions/${qid}`, { token: stk })).status, 200);
+    assert.ok(!(await call("GET", `/products/${pid}/questions`)).body.questions.some((x) => x.id === qid));
+  });
 });

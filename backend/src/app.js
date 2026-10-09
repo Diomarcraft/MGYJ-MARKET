@@ -113,6 +113,7 @@ app.use("/api/categories", categoryRoutes);
 app.use("/api/catalogs", catalogRoutes);
 app.use("/api/payments", paymentRoutes);
 app.use("/api/wallet", walletRoutes);
+app.use("/api/products", require("./routes/question.routes")); // preguntas públicas (antes que /:id)
 app.use("/api/products", productRoutes);
 app.use("/api/cart", cartRoutes);
 app.use("/api/conversations", conversationRoutes);
