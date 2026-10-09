@@ -53,10 +53,12 @@ function injectMeta(html, meta) {
     `<meta name="twitter:card" content="${m.image ? "summary_large_image" : "summary"}" />`,
     m.url ? `<link rel="canonical" href="${escapeHtml(m.url)}" />` : "",
   ].filter(Boolean).join("\n      ");
+  // Primero se quitan la descripción y el "noindex" de index.html; si se
+  // hiciera después, se borraría la descripción recién puesta.
   return html
-    .replace(/<title>[\s\S]*?<\/title>/, tags)
     .replace(/<meta name="description"[^>]*>\s*/, "")
-    .replace(/<meta name="robots"[^>]*>\s*/, "");
+    .replace(/<meta name="robots"[^>]*>\s*/, "")
+    .replace(/<title>[\s\S]*?<\/title>/, tags);
 }
 
 const PRIVATE_PATHS = [

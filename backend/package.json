@@ -10,7 +10,7 @@
     "dev": "nodemon src/server.js",
     "wallet:backfill": "node scripts/backfill-wallets.js",
     "wallet:encrypt-accounts": "node scripts/encrypt-payout-accounts.js",
-    "test": "node --test test/finance.test.js test/lote7.test.js test/search.test.js test/images.test.js test/passwordPolicy.test.js",
+    "test": "node --test test/finance.test.js test/lote7.test.js test/search.test.js test/images.test.js test/passwordPolicy.test.js test/seo.test.js",
     "images:migrate": "node scripts/migrate-images-to-files.js",
     "test:db": "node --test --test-concurrency=1 test/integration.db.test.js test/e2e.http.test.js",
     "db:migrate": "node scripts/migrate.js",
@@ -20,6 +20,7 @@
     "db:init-produccion": "node scripts/init-produccion.js"
   },
   "dependencies": {
+    "@sentry/node": "^10.76.2",
     "bcryptjs": "^2.4.3",
     "cors": "^2.8.5",
     "dotenv": "^16.4.5",

@@ -1,4 +1,6 @@
 require("dotenv").config();
+// Monitoreo de errores (si SENTRY_DSN está configurado): antes que todo lo demás.
+require("./instrument");
 const http = require("http");
 const path = require("path");
 const app = require("./app");

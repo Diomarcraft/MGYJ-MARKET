@@ -34,12 +34,12 @@ const isProd = process.env.NODE_ENV === "production";
 const trustProxy = process.env.TRUST_PROXY;
 app.set("trust proxy", trustProxy === undefined || trustProxy === "" ? "loopback" : /^\d+$/.test(trustProxy) ? Number(trustProxy) : trustProxy);
 
-// Cabeceras de seguridad (nosniff, no-frame, HSTS…). La política CSP se
-// deja apagada: el widget de Wompi y Vite en desarrollo cargan scripts
-// externos/en línea. Las imágenes de /uploads se pueden usar desde el
+// Cabeceras de seguridad (nosniff, no-frame, HSTS…). La política CSP
+// (config/security.js) solo en producción: Vite en desarrollo usa
+// scripts en línea. Las imágenes de /uploads se pueden usar desde el
 // frontend aunque corra en otro puerto.
 app.use(helmet({
-  contentSecurityPolicy: false,
+  contentSecurityPolicy: isProd ? { useDefaults: false, directives: require("./config/security").cspDirectives() } : false,
   crossOriginEmbedderPolicy: false,
   crossOriginOpenerPolicy: false, // el checkout de Wompi abre ventanas (3DS, PSE)
   crossOriginResourcePolicy: { policy: "cross-origin" },
@@ -128,6 +128,9 @@ app.use("/api/verification", verificationRoutes);
 // ruta (las páginas de la app web) las maneja Vite — ver server.js,
 // que sirve el frontend en este mismo proceso y puerto.
 app.use("/api", notFoundMiddleware);
+// Errores 500 a Sentry (si está configurado) antes de responder.
+const { Sentry, enabled: sentryEnabled } = require("./instrument");
+if (sentryEnabled) Sentry.setupExpressErrorHandler(app);
 app.use(errorMiddleware);
 
 module.exports = app;

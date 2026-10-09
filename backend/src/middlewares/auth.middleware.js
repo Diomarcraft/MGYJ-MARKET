@@ -32,6 +32,8 @@ async function requireAuth(req, res, next) {
     }
 
     req.userId = String(row.id);
+    const { Sentry } = require("../instrument");
+    if (Sentry) Sentry.setUser({ id: req.userId });
     req.userRow = row;
     req.userRole = roleCodeToApp(row.role_code);
     next();

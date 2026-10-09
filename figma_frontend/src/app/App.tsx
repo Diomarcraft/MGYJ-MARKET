@@ -1,37 +1,49 @@
-import { useState, useEffect, useRef, useCallback } from "react";
+import { useState, useEffect, useRef, useCallback, lazy, Suspense } from "react";
 import { viewToPath, pathToView, requiresAuth, viewTitle } from "./rutas";
 import { motion, AnimatePresence } from "motion/react";
 import { Mail, Lock, Eye, EyeOff, User, Phone, ArrowLeft, Bell, MessageCircle, ShoppingBag, X, ShieldCheck } from "lucide-react";
 import { api } from "../lib/api";
 import { iniciarTiempoReal, detenerTiempoReal, alRecibir } from "../lib/tiempoReal";
 import { Dashboard } from "./components/Dashboard";
-import { PublicarProducto } from "./components/PublicarProducto";
-import { Perfil } from "./components/Perfil";
-import { Mensajes } from "./components/Mensajes";
-import { Admin } from "./components/Admin";
-import { Notificaciones } from "./components/Notificaciones";
 import { DetalleProducto } from "./components/DetalleProducto";
-import { MisProductos } from "./components/MisProductos";
-import { EditarProducto } from "./components/EditarProducto";
-import { RecuperarPassword } from "./components/RecuperarPassword";
-import { RestablecerPassword } from "./components/RestablecerPassword";
-import { PaginaLegal } from "./components/PaginaLegal";
 import { AvisoCookies } from "./components/AvisoCookies";
-import { Carrito } from "./components/Carrito";
-import { Checkout } from "./components/Checkout";
-import { PerfilVendedor } from "./components/PerfilVendedor";
 import { CatalogoPublico } from "./components/CatalogoPublico";
-import { RegistroUsuario } from "./components/RegistroUsuario";
-import { MisEstadisticas } from "./components/MisEstadisticas";
-import { MiBilletera } from "./components/MiBilletera";
-import { MisCompras } from "./components/MisCompras";
 import { UserProvider, useUser } from "./context/UserContext";
 import { CartProvider } from "./context/CartContext";
 import { FavoritesProvider } from "./context/FavoritesContext";
-import { Favoritos } from "./components/Favoritos";
-import { MisVentas } from "./components/MisVentas";
 import { ProductProvider } from "./context/ProductContext";
 import mgyjLogo from "@/imports/logo-mgyj.png";
+
+// Pantallas que se descargan solo cuando se abren (el catálogo, el
+// inicio y el detalle de producto van en el paquete principal).
+const PublicarProducto = lazy(() => import("./components/PublicarProducto").then((m) => ({ default: m.PublicarProducto })));
+const Perfil = lazy(() => import("./components/Perfil").then((m) => ({ default: m.Perfil })));
+const Mensajes = lazy(() => import("./components/Mensajes").then((m) => ({ default: m.Mensajes })));
+const Admin = lazy(() => import("./components/Admin").then((m) => ({ default: m.Admin })));
+const Notificaciones = lazy(() => import("./components/Notificaciones").then((m) => ({ default: m.Notificaciones })));
+const MisProductos = lazy(() => import("./components/MisProductos").then((m) => ({ default: m.MisProductos })));
+const EditarProducto = lazy(() => import("./components/EditarProducto").then((m) => ({ default: m.EditarProducto })));
+const RecuperarPassword = lazy(() => import("./components/RecuperarPassword").then((m) => ({ default: m.RecuperarPassword })));
+const RestablecerPassword = lazy(() => import("./components/RestablecerPassword").then((m) => ({ default: m.RestablecerPassword })));
+const PaginaLegal = lazy(() => import("./components/PaginaLegal").then((m) => ({ default: m.PaginaLegal })));
+const Carrito = lazy(() => import("./components/Carrito").then((m) => ({ default: m.Carrito })));
+const Checkout = lazy(() => import("./components/Checkout").then((m) => ({ default: m.Checkout })));
+const PerfilVendedor = lazy(() => import("./components/PerfilVendedor").then((m) => ({ default: m.PerfilVendedor })));
+const RegistroUsuario = lazy(() => import("./components/RegistroUsuario").then((m) => ({ default: m.RegistroUsuario })));
+const MisEstadisticas = lazy(() => import("./components/MisEstadisticas").then((m) => ({ default: m.MisEstadisticas })));
+const MiBilletera = lazy(() => import("./components/MiBilletera").then((m) => ({ default: m.MiBilletera })));
+const MisCompras = lazy(() => import("./components/MisCompras").then((m) => ({ default: m.MisCompras })));
+const Favoritos = lazy(() => import("./components/Favoritos").then((m) => ({ default: m.Favoritos })));
+const MisVentas = lazy(() => import("./components/MisVentas").then((m) => ({ default: m.MisVentas })));
+
+function CargandoPantalla() {
+  return (
+    <div className="size-full flex items-center justify-center bg-[#f6f7fb]" role="status" aria-live="polite">
+      <div className="w-9 h-9 border-4 border-[#1a2e5a] border-t-transparent rounded-full animate-spin" aria-hidden="true" />
+      <span className="sr-only">Cargando…</span>
+    </div>
+  );
+}
 
 type View = "login" | "dashboard" | "publicar-producto" | "perfil" | "mensajes" | "admin" | "notificaciones" | "recuperar-password" | string;
 type UserRole = "comprador" | "vendedor" | "admin";
@@ -683,7 +695,9 @@ export default function App() {
       <ProductProvider>
         <CartProvider>
           <FavoritesProvider>
-            <AppContent />
+            <Suspense fallback={<CargandoPantalla />}>
+              <AppContent />
+            </Suspense>
             <ToastSystem />
             <AvisoCookies />
           </FavoritesProvider>
