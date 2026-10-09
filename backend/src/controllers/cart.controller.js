@@ -7,14 +7,14 @@ const list = asyncHandler(async (req, res) => {
 });
 
 const upsertItem = asyncHandler(async (req, res) => {
-  const { productId, quantity } = req.body;
-  await cartModel.upsertItem(req.userId, { productId, quantity });
+  const { productId, variantId, quantity } = req.body;
+  await cartModel.upsertItem(req.userId, { productId, variantId: Number(variantId) || 0, quantity });
   const items = await cartModel.getItems(req.userId);
   res.json({ items });
 });
 
 const removeItem = asyncHandler(async (req, res) => {
-  await cartModel.removeItem(req.userId, req.params.productId);
+  await cartModel.removeItem(req.userId, req.params.productId, req.query.variant);
   const items = await cartModel.getItems(req.userId);
   res.json({ items });
 });

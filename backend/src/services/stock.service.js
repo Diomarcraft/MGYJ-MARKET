@@ -46,6 +46,22 @@ function parseStock(value, { min = 1 } = {}) {
 // Descuenta las unidades de cada línea. `items` = [{ id, quantity, name }]
 async function reserveItems(conn, items) {
   for (const it of items) {
+    // Talla/color: primero la combinación elegida (si no alcanza, 409).
+    if (it.variantId) {
+      const [vr] = await conn.query(
+        `UPDATE product_variants SET pvar_stock = pvar_stock - ?
+         WHERE pvar_id = ? AND pvar_prod_id = ? AND pvar_stock >= ? AND pvar_is_active = 1`,
+        [it.quantity, it.variantId, it.id, it.quantity]
+      );
+      if (vr.affectedRows === 0) {
+        const [[row]] = await conn.query(`SELECT pvar_stock FROM product_variants WHERE pvar_id = ?`, [it.variantId]);
+        const left = Number(row?.pvar_stock || 0);
+        const name = it.variantLabel ? `${it.name} (${it.variantLabel})` : it.name;
+        throw new StockError(left > 0
+          ? `Solo quedan ${left} unidad(es) de "${name}". Ajusta la cantidad en tu carrito.`
+          : `"${name}" está agotado. Quítalo de tu carrito.`);
+      }
+    }
     const [result] = await conn.query(
       `UPDATE products SET prod_stock = prod_stock - ?
        WHERE prod_id = ? AND prod_stock >= ? AND prod_is_active = 1 AND prod_deleted_at IS NULL`,
@@ -65,7 +81,7 @@ async function reserveItems(conn, items) {
 
 async function orderItems(conn, orderId) {
   const [rows] = await conn.query(
-    `SELECT oit_product_id AS id, oit_quantity AS quantity FROM order_items WHERE oit_order_id = ?`,
+    `SELECT oit_product_id AS id, oit_variant_id AS variantId, oit_quantity AS quantity FROM order_items WHERE oit_order_id = ?`,
     [orderId]
   );
   return rows;
@@ -80,6 +96,9 @@ async function restoreOrder(conn, order) {
       `UPDATE products SET prod_stock = LEAST(prod_stock + ?, ?) WHERE prod_id = ?`,
       [it.quantity, MAX_STOCK, it.id]
     );
+    if (it.variantId) {
+      await conn.query(`UPDATE product_variants SET pvar_stock = LEAST(pvar_stock + ?, ?) WHERE pvar_id = ?`, [it.quantity, MAX_STOCK, it.variantId]);
+    }
   }
   await conn.query(`UPDATE orders SET ord_stock_reserved = 0 WHERE ord_id = ?`, [order.ord_id]);
   order.ord_stock_reserved = 0;
@@ -97,6 +116,9 @@ async function reReserveForLatePayment(conn, order) {
     const [[row]] = await conn.query(`SELECT prod_name, prod_stock FROM products WHERE prod_id = ? FOR UPDATE`, [it.id]);
     if (Number(row?.prod_stock || 0) < it.quantity) shortages.push({ productId: it.id, name: row?.prod_name, missing: it.quantity - Number(row?.prod_stock || 0) });
     await conn.query(`UPDATE products SET prod_stock = GREATEST(prod_stock - ?, 0) WHERE prod_id = ?`, [it.quantity, it.id]);
+    if (it.variantId) {
+      await conn.query(`UPDATE product_variants SET pvar_stock = GREATEST(pvar_stock - ?, 0) WHERE pvar_id = ?`, [it.quantity, it.variantId]);
+    }
   }
   await conn.query(`UPDATE orders SET ord_stock_reserved = 1 WHERE ord_id = ?`, [order.ord_id]);
   order.ord_stock_reserved = 1;

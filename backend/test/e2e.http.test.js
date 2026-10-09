@@ -799,4 +799,56 @@ test("API de punta a punta", { skip: db.SKIP, timeout: 180000 }, async (t) => {
     const ventas = await call("GET", "/sales/orders", { token: vtk });
     assert.strictEqual(ventas.body.orders.find((o) => Number(o.id) === Number(co.body.orderId)).shippingCharge, 15000);
   });
+
+  await t.test("variantes: talla y color con stock propio, en carrito, pedido y devolución", async () => {
+    const payments = require("../src/services/payment.service");
+    const v = await mkUser("ropero", "vendedor", "ClaveRopero123");
+    const vtk = (await login(v.email, v.password, "10.15.0.1")).body.token;
+    const btk = (await login(buyer.email, buyer.password, "10.15.0.2")).body.token;
+    const base = { name: "Camiseta básica algodón", description: "Camiseta 100% algodón", price: 40000, category: "ropa", images: [PNG_1PX], specifications: [], location: "Medellín", contentDeclaration: true };
+
+    const repetida = await call("POST", "/products", { token: vtk, body: { ...base, variants: { label1: "Talla", label2: "Color", items: [{ value1: "M", value2: "Rojo", stock: 1 }, { value1: "m", value2: "rojo", stock: 1 }] } } });
+    assert.strictEqual(repetida.status, 400);
+    assert.match(repetida.body.error, /repetida/);
+    const created = await call("POST", "/products", { token: vtk, body: { ...base, variants: { label1: "Talla", label2: "Color", items: [
+      { value1: "M", value2: "Rojo", stock: 2 }, { value1: "L", value2: "Rojo", stock: 0 }, { value1: "M", value2: "Azul", stock: 1 },
+    ] } } });
+    assert.strictEqual(created.status, 201, JSON.stringify(created.body));
+    const p = created.body.product;
+    assert.strictEqual(p.stock, 3);
+    assert.strictEqual(p.hasVariants, true);
+    const vid = (v1, v2) => p.variants.items.find((x) => x.value1 === v1 && x.value2 === v2).id;
+
+    for (const it of (await call("GET", "/cart", { token: btk })).body.items || []) await call("DELETE", `/cart/items/${it.id}`, { token: btk });
+    const sinTalla = await call("PUT", "/cart/items", { token: btk, body: { productId: p.id, quantity: 1 } });
+    assert.strictEqual(sinTalla.status, 400);
+    assert.match(sinTalla.body.error, /talla y color/);
+    assert.strictEqual((await call("PUT", "/cart/items", { token: btk, body: { productId: p.id, variantId: vid("L", "Rojo"), quantity: 1 } })).status, 409);
+    assert.strictEqual((await call("PUT", "/cart/items", { token: btk, body: { productId: p.id, variantId: vid("M", "Rojo"), quantity: 3 } })).status, 409);
+    assert.strictEqual((await call("PUT", "/cart/items", { token: btk, body: { productId: p.id, variantId: vid("M", "Rojo"), quantity: 2 } })).status, 200);
+    const cart = await call("PUT", "/cart/items", { token: btk, body: { productId: p.id, variantId: vid("M", "Azul"), quantity: 1 } });
+    assert.strictEqual(cart.body.items.length, 2, "dos líneas: una por combinación");
+    assert.ok(cart.body.items.some((i) => i.variantLabel === "Talla: M · Color: Azul"));
+
+    const co = await call("POST", "/payments/checkout", { token: btk, body: { address: "Calle 10 # 5-20", departmentCode: "05", cityCode: "05001", phone: "3001234567", paymentMethod: "online" } });
+    assert.strictEqual(co.status, 201, JSON.stringify(co.body));
+    const stocks = async () => Object.fromEntries((await pool.query("SELECT pvar_value1, pvar_value2, pvar_stock FROM product_variants WHERE pvar_prod_id = ?", [p.id]))[0].map((r) => [`${r.pvar_value1}/${r.pvar_value2}`, r.pvar_stock]));
+    assert.deepStrictEqual(await stocks(), { "M/Rojo": 0, "L/Rojo": 0, "M/Azul": 0 });
+    const [[ps]] = await pool.query("SELECT prod_stock FROM products WHERE prod_id = ?", [p.id]);
+    assert.strictEqual(ps.prod_stock, 0);
+    const [labels] = await pool.query("SELECT oit_variant_label l FROM order_items WHERE oit_order_id = ? ORDER BY oit_id", [co.body.orderId]);
+    assert.deepStrictEqual(labels.map((r) => r.l), ["Talla: M · Color: Rojo", "Talla: M · Color: Azul"]);
+
+    // Pago rechazado: cada combinación recupera sus unidades.
+    await payments.processWompiTransaction({ id: `tx-${co.body.reference}`, reference: co.body.reference, status: "DECLINED", amount_in_cents: co.body.amountInCents, currency: "COP" }, "WEBHOOK");
+    assert.deepStrictEqual(await stocks(), { "M/Rojo": 2, "L/Rojo": 0, "M/Azul": 1 });
+
+    // Quitar una combinación: queda inactiva y la línea del carrito ya no sirve.
+    const edited = await call("PATCH", `/products/${p.id}`, { token: vtk, body: { variants: { label1: "Talla", label2: "Color", items: [{ value1: "M", value2: "Rojo", stock: 5 }] } } });
+    assert.strictEqual(edited.status, 200, JSON.stringify(edited.body));
+    assert.strictEqual(edited.body.product.stock, 5);
+    assert.strictEqual(edited.body.product.variants.items.length, 1);
+    const after = (await call("GET", "/cart", { token: btk })).body.items;
+    assert.strictEqual(after.find((i) => i.variantLabel.includes("Azul")).available, false);
+  });
 });

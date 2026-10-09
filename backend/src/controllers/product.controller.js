@@ -9,6 +9,7 @@ const consentModel = require("../models/consent.model");
 const notificationModel = require("../models/notification.model");
 const legal = require("../config/legal");
 const pool = require("../config/database");
+const variantsService = require("../services/variants.service");
 
 const MAX_PRICE = 999999999; // COP
 const MAX_NAME = 150;         // products.prod_name VARCHAR(150)
@@ -93,8 +94,15 @@ const create = asyncHandler(async (req, res) => {
 
   // Valida y normaliza (máx. 10, nombre + valor). Lanza 400 si algo falla.
   const cleanSpecs = sanitizeSpecifications(specifications);
+  // Variantes (talla, color…): si hay, el stock es la suma de cada combinación.
+  const cleanVariants = variantsService.validate(req.body.variants);
+  if (cleanVariants && !cleanVariants.items.some((v) => v.stock > 0)) {
+    return res.status(400).json({ error: "Pon stock en al menos una combinación." });
+  }
   // Unidades que el vendedor tiene para vender (mínimo 1).
-  const cleanStock = parseStock(stock === undefined ? 1 : stock, { min: 1 });
+  const cleanStock = cleanVariants
+    ? cleanVariants.items.reduce((s, v) => s + v.stock, 0)
+    : parseStock(stock === undefined ? 1 : stock, { min: 1 });
 
   // Las imágenes se guardan como archivos; en MySQL solo queda la ruta.
   const storedImages = imageStore.storeImages(images);
@@ -118,6 +126,7 @@ const create = asyncHandler(async (req, res) => {
     throw err;
   }
 
+  if (cleanVariants) await variantsService.save(id, cleanVariants);
   productSearch.invalidate();
   await consentModel.record({ userId: req.userId, type: "SELLER_CONTENT", version: legal.SELLER_CONTENT_VERSION, ip: req.ip, referenceId: id });
   const product = await productModel.findById(id);
@@ -140,6 +149,11 @@ async function assertOwnerOrAdmin(req, res) {
 const update = asyncHandler(async (req, res) => {
   if (!(await assertOwnerOrAdmin(req, res))) return;
   const updates = { ...req.body };
+  // variants: undefined = sin cambios; null o lista vacía = quitar variantes.
+  const variantsChanged = updates.variants !== undefined;
+  const cleanVariants = variantsChanged ? variantsService.validate(updates.variants) : null;
+  delete updates.variants;
+  if (cleanVariants) delete updates.stock; // se calcula con las combinaciones
   if (updates.name !== undefined) updates.name = parseText(updates.name, { field: "el nombre", max: MAX_NAME });
   if (updates.description !== undefined) updates.description = parseText(updates.description, { field: "la descripción", max: MAX_DESCRIPTION });
   if (updates.location !== undefined) updates.location = parseText(updates.location, { field: "la ubicación", max: MAX_LOCATION, required: false }) || "Colombia";
@@ -171,6 +185,7 @@ const update = asyncHandler(async (req, res) => {
     throw err;
   }
   if (previousImages) imageStore.deleteUnused(previousImages, updates.images);
+  if (variantsChanged) await variantsService.save(req.params.id, cleanVariants);
   productSearch.invalidate();
   const product = await productModel.findById(req.params.id);
   res.json({ product });

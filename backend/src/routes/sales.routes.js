@@ -40,7 +40,7 @@ router.get("/orders", asyncHandler(async (req, res) => {
   if (!orders.length) return res.json({ orders: [] });
   const ids = orders.map((o) => o.ord_id);
   const [items] = await pool.query(
-    `SELECT oi.oit_order_id AS order_id, oi.oit_quantity AS quantity, oi.oit_unit_price AS unit_price, p.prod_name AS name, p.prod_id AS product_id
+    `SELECT oi.oit_order_id AS order_id, oi.oit_quantity AS quantity, oi.oit_unit_price AS unit_price, CONCAT(p.prod_name, COALESCE(CONCAT(' (', oi.oit_variant_label, ')'), '')) AS name, p.prod_id AS product_id
      FROM order_items oi JOIN products p ON p.prod_id = oi.oit_product_id
      WHERE oi.oit_order_id IN (?) AND oi.oit_seller_id = ?`,
     [ids, req.userId]

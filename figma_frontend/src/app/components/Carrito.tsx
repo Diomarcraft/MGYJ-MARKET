@@ -2,6 +2,7 @@ import { motion, AnimatePresence } from "motion/react";
 import { ArrowLeft, ShoppingCart, Trash2, Plus, Minus, ShoppingBag } from "lucide-react";
 import { useEffect, useState } from "react";
 import { useCart } from "../context/CartContext";
+import { useUser } from "../context/UserContext";
 import { api } from "../../lib/api";
 import { BarraPagina } from "./BarraPagina";
 
@@ -12,10 +13,17 @@ interface CarritoProps {
 export function Carrito({ onNavigate }: CarritoProps) {
   const { items, removeItem, updateQuantity, total, clearCart } = useCart();
   const [shipping, setShipping] = useState<number | null>(null);
+  const { currentUser } = useUser();
 
   useEffect(() => {
-    api.get<{ shipping: number }>("/payments/config").then((c) => setShipping(c.shipping)).catch(() => setShipping(null));
-  }, []);
+    // Envío de cada vendedor según la ciudad del perfil (en el pago se
+    // confirma con la dirección de entrega elegida).
+    const general = () => api.get<{ shipping: number }>("/payments/config").then((c) => setShipping(c.shipping)).catch(() => setShipping(null));
+    if (!currentUser) { general(); return; }
+    api.post<{ total: number }>("/payments/shipping-quote", { cityCode: currentUser.cityCode || null })
+      .then((q) => setShipping(q.total))
+      .catch(general);
+  }, [currentUser?.id, currentUser?.cityCode, items.length, total]);
 
   return (
     <div className="size-full bg-[#f6f7fb] overflow-auto">
@@ -65,7 +73,7 @@ export function Carrito({ onNavigate }: CarritoProps) {
               <AnimatePresence>
                 {items.map((item) => (
                   <motion.div
-                    key={item.id}
+                    key={`${item.id}-${item.variantId || 0}`}
                     initial={{ opacity: 0, x: -20 }}
                     animate={{ opacity: 1, x: 0 }}
                     exit={{ opacity: 0, x: -20, height: 0 }}
@@ -86,6 +94,8 @@ export function Carrito({ onNavigate }: CarritoProps) {
 
                     <div className="flex-1 min-w-0">
                       <h3 className="text-foreground truncate mb-1">{item.name}</h3>
+                      {item.variantLabel && <p className="text-xs text-foreground mb-0.5">{item.variantLabel}</p>}
+                      {item.available === false && <p className="text-xs text-red-600 mb-0.5">Esta opción ya no está disponible: quítala.</p>}
                       <p className="text-sm text-muted-foreground mb-2">Por {item.seller}</p>
                       <p className="text-[#1a2e5a] font-semibold">
                         ${item.price.toLocaleString("es-CO")} COP
@@ -103,7 +113,7 @@ export function Carrito({ onNavigate }: CarritoProps) {
 
                     <div className="flex flex-col items-end justify-between gap-2">
                       <button
-                        onClick={() => removeItem(item.id)}
+                        onClick={() => removeItem(item.id, item.variantId || 0)}
                         className="p-1.5 text-red-400 hover:text-red-600 hover:bg-red-50 rounded-lg transition-colors"
                       >
                         <Trash2 className="w-4 h-4" />
@@ -111,14 +121,14 @@ export function Carrito({ onNavigate }: CarritoProps) {
 
                       <div className="flex items-center gap-2 bg-muted rounded-lg p-1">
                         <button
-                          onClick={() => updateQuantity(item.id, item.quantity - 1)}
+                          onClick={() => updateQuantity(item.id, item.quantity - 1, item.variantId || 0)}
                           className="w-7 h-7 flex items-center justify-center hover:bg-white rounded-md transition-colors"
                         >
                           <Minus className="w-3 h-3" />
                         </button>
                         <span className="w-6 text-center text-sm font-medium">{item.quantity}</span>
                         <button
-                          onClick={() => updateQuantity(item.id, item.quantity + 1)}
+                          onClick={() => updateQuantity(item.id, item.quantity + 1, item.variantId || 0)}
                           disabled={item.stock !== undefined && item.quantity >= item.stock}
                           className="w-7 h-7 flex items-center justify-center hover:bg-white rounded-md transition-colors disabled:opacity-40 disabled:cursor-not-allowed"
                         >
@@ -159,7 +169,7 @@ export function Carrito({ onNavigate }: CarritoProps) {
                   </div>
                   <div className="flex justify-between text-sm">
                     <span className="text-muted-foreground">Envío</span>
-                    <span>{shipping == null ? "…" : `$${shipping.toLocaleString("es-CO")} COP`}</span>
+                    <span>{shipping == null ? "…" : shipping === 0 ? "Gratis" : `${shipping.toLocaleString("es-CO")} COP`}</span>
                   </div>
                   <div className="border-t border-border pt-3 flex justify-between font-semibold">
                     <span>Total</span>
@@ -168,7 +178,7 @@ export function Carrito({ onNavigate }: CarritoProps) {
                 </div>
 
                 <p className="text-xs text-muted-foreground -mt-3 mb-4">
-                  El envío se cobra siempre, incluso si eliges pago contraentrega.
+                  Envío estimado según la ciudad de tu perfil; se confirma con la dirección de entrega. Cada vendedor fija su tarifa.
                 </p>
 
                 <motion.button

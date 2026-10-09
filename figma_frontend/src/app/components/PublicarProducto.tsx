@@ -6,6 +6,7 @@ import { useUser } from "../context/UserContext";
 import { api } from "../../lib/api";
 import { EspecificacionesEditor, validateSpecs, emptySpec, type Spec } from "./EspecificacionesTecnicas";
 import { optimizarImagen } from "../../lib/imagenes";
+import { EditorVariantes, variantesVacias, variantesPayload, problemaVariantes, stockTotal, type VariantesForm } from "./EditorVariantes";
 
 interface PublicarProductoProps {
   onNavigate: (view: string) => void;
@@ -33,6 +34,7 @@ export function PublicarProducto({ onNavigate }: PublicarProductoProps) {
   const [descripcion, setDescripcion] = useState("");
   const [precio, setPrecio] = useState("");
   const [cantidad, setCantidad] = useState("1");
+  const [variantes, setVariantes] = useState<VariantesForm>(variantesVacias);
   const [categoriaCode, setCategoriaCode] = useState("");
   const [categorias, setCategorias] = useState<CategoriaDB[]>([]);
   const [ubicacion, setUbicacion] = useState("");
@@ -85,8 +87,14 @@ export function PublicarProducto({ onNavigate }: PublicarProductoProps) {
       return;
     }
 
-    const stock = Number(cantidad);
-    if (!Number.isInteger(stock) || stock < 1 || stock > 9999) {
+    // Con talla/color el stock es la suma de las combinaciones.
+    const errorVariantes = problemaVariantes(variantes);
+    if (errorVariantes) {
+      setError(errorVariantes);
+      return;
+    }
+    const stock = variantes.activo ? stockTotal(variantes) : Number(cantidad);
+    if (!variantes.activo && (!Number.isInteger(stock) || stock < 1 || stock > 9999)) {
       setError("La cantidad disponible debe ser un número entero entre 1 y 9999.");
       return;
     }
@@ -101,13 +109,9 @@ export function PublicarProducto({ onNavigate }: PublicarProductoProps) {
     const sellerName = currentUser?.nombre ?? "Vendedor";
     const sellerId = currentUser?.id ?? "";
 
-         // BUSCA ESTA LÍNEA EN TU ARCHIVO:
     const catObj = categorias.find((c) => c.code === categoriaCode);
-    
-    // Y REEMPLAZA TODO EL BLOQUE TRY POR ESTE:
+
     try {
-      // Dejamos únicamente la función del contexto original.
-      // Ella ya se encargará de hacer la única petición necesaria.
       await addProduct({
         name: nombre.trim(),
         price: parseFloat(precio),
@@ -120,6 +124,7 @@ export function PublicarProducto({ onNavigate }: PublicarProductoProps) {
         images: imagenes,
         specifications: validSpecs,
         contentDeclaration: declaracion,
+        variants: variantesPayload(variantes),
         location: ubicacion.trim() || "Colombia",
         published: new Date().toLocaleDateString("es-CO", { year: "numeric", month: "long", day: "numeric" }),
         estado: "activo",
@@ -241,13 +246,16 @@ export function PublicarProducto({ onNavigate }: PublicarProductoProps) {
                 min="1"
                 max="9999"
                 step="1"
-                value={cantidad}
+                value={variantes.activo ? String(stockTotal(variantes)) : cantidad}
                 onChange={(e) => setCantidad(e.target.value.replace(/[^0-9]/g, ""))}
+                disabled={variantes.activo}
                 required
                 placeholder="1"
                 className="w-full px-4 py-3 bg-muted rounded-lg border border-border focus:outline-none focus:ring-2 focus:ring-[#1a2e5a]/40 transition-all"
               />
-              <p className="text-xs text-muted-foreground mt-1">Cuántas unidades de este mismo producto vas a vender.</p>
+              <p className="text-xs text-muted-foreground mt-1">
+                {variantes.activo ? "Se calcula con las unidades de cada talla/color." : "Cuántas unidades de este mismo producto vas a vender."}
+              </p>
             </div>
 
             <div>
@@ -281,6 +289,8 @@ export function PublicarProducto({ onNavigate }: PublicarProductoProps) {
           </div>
 
           {/* Especificaciones (máximo 10) */}
+          <EditorVariantes value={variantes} onChange={setVariantes} />
+
           <EspecificacionesEditor specs={specs} onChange={setSpecs} />
 
           {/* Imágenes */}

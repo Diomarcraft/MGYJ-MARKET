@@ -351,7 +351,7 @@ export function Checkout({ onNavigate }: CheckoutProps) {
                 </div>
                 <div className="divide-y divide-border">
                   {items.map((item) => (
-                    <div key={item.id} className="p-4 flex gap-3 items-center">
+                    <div key={`${item.id}-${item.variantId || 0}`} className="p-4 flex gap-3 items-center">
                       <div className="w-14 h-14 rounded-lg overflow-hidden bg-muted flex-shrink-0 flex items-center justify-center">
                         {item.image ? (
                           <img
@@ -366,6 +366,7 @@ export function Checkout({ onNavigate }: CheckoutProps) {
                       </div>
                       <div className="flex-1 min-w-0">
                         <p className="text-foreground text-sm font-medium truncate">{item.name}</p>
+                        {item.variantLabel && <p className="text-xs text-muted-foreground">{item.variantLabel}</p>}
                         <p className="text-xs text-muted-foreground">Cantidad: {item.quantity}</p>
                       </div>
                       <p className="text-sm font-semibold text-[#1a2e5a] flex-shrink-0">

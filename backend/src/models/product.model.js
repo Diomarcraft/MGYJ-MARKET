@@ -57,6 +57,7 @@ const LIST_SELECT = `
     p.prod_is_active            AS is_active,
     p.prod_deleted_at            AS deleted_at,
     p.prod_created_at             AS created_at,
+    p.prod_variant_label1          AS variant_label1,
     u.user_id             AS seller_id,
     u.user_first_name      AS seller_first_name,
     u.user_last_name        AS seller_last_name,
@@ -109,6 +110,8 @@ function rowToProducto(row, comments, sellerRating) {
     name: row.name,
     price: parseFloat(row.price || 0),
     stock: Number(row.stock || 0), // unidades disponibles (0 = agotado)
+    // Tiene talla/color…: para comprar hay que elegir en el detalle.
+    hasVariants: !!row.variant_label1,
     category: categoryCodeToSlug(row.category_code),
     image: primeraImg, // Forzamos la miniatura limpia para el catálogo
     seller: sellerFullName,
@@ -207,7 +210,8 @@ async function findById(id) {
   if (rows.length === 0) return null;
   const commentMap = await commentsByProductIds([id]);
   const ratings = await ratingModel.averagesForSellers([rows[0].seller_id]);
-  return rowToProducto(rows[0], commentMap[id], ratings[rows[0].seller_id]);
+  const variants = (await require("../services/variants.service").forProducts([id]))[id] || null;
+  return { ...rowToProducto(rows[0], commentMap[id], ratings[rows[0].seller_id]), variants };
 }
 
 async function create({ sellerId, categoryId, name, description, price, stock = 1, images, specifications, location }) {

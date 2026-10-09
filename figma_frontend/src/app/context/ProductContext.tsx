@@ -11,6 +11,13 @@ export interface Review {
   date: string;
 }
 
+// Talla, color…: cada combinación con su stock (backend: variants.service.js).
+export interface VarianteProducto { id: number; value1: string; value2: string; stock: number; label: string }
+export interface VariantesProducto { label1: string; label2: string | null; items: VarianteProducto[] }
+
+// Lo que se envía al guardar (sin ids): ver EditorVariantes.tsx.
+export interface VariantesPayload { label1: string; label2: string | null; items: { value1: string; value2: string; stock: number }[] }
+
 export interface Producto {
   id: number;
   name: string;
@@ -36,6 +43,8 @@ export interface Producto {
     rating?: { average: number; count: number };
   };
   reviews: Review[];
+  hasVariants?: boolean;
+  variants?: VariantesProducto | null;
 }
 
 // ============================================================
@@ -49,8 +58,8 @@ export interface Producto {
 
 interface ProductContextType {
   version: number;
-  addProduct: (product: Omit<Producto, "id" | "views" | "reviews"> & { categoryId?: number | null; contentDeclaration?: boolean }) => Promise<void>;
-  updateProduct: (id: number, updates: Partial<Producto>) => Promise<void>;
+  addProduct: (product: Omit<Producto, "id" | "views" | "reviews" | "variants"> & { categoryId?: number | null; contentDeclaration?: boolean; variants?: VariantesPayload | null }) => Promise<void>;
+  updateProduct: (id: number, updates: Partial<Omit<Producto, "variants">> & { variants?: VariantesPayload | null }) => Promise<void>;
   deleteProduct: (id: number) => Promise<void>;
   addReview: (productId: number, review: Omit<Review, "id" | "date">) => Promise<void>;
   incrementViews: (id: number) => void;
@@ -65,7 +74,7 @@ export function ProductProvider({ children }: { children: ReactNode }) {
 
   const refresh = async () => bump();
 
-  const addProduct = async (product: Omit<Producto, "id" | "views" | "reviews"> & { categoryId?: number | null; contentDeclaration?: boolean }) => {
+  const addProduct = async (product: Omit<Producto, "id" | "views" | "reviews" | "variants"> & { categoryId?: number | null; contentDeclaration?: boolean; variants?: VariantesPayload | null }) => {
     await api.post("/products", {
       categoryId: product.categoryId ?? null,
       category: product.category,
@@ -77,11 +86,12 @@ export function ProductProvider({ children }: { children: ReactNode }) {
       specifications: product.specifications,
       location: product.location,
       contentDeclaration: product.contentDeclaration === true,
+      variants: product.variants ?? null,
     });
     bump();
   };
 
-  const updateProduct = async (id: number, updates: Partial<Producto>) => {
+  const updateProduct = async (id: number, updates: Partial<Omit<Producto, "variants">> & { variants?: VariantesPayload | null }) => {
     const patch: Record<string, unknown> = {};
     if (updates.name !== undefined) patch.name = updates.name;
     if (updates.description !== undefined) patch.description = updates.description;
@@ -91,6 +101,7 @@ export function ProductProvider({ children }: { children: ReactNode }) {
     if (updates.specifications !== undefined) patch.specifications = updates.specifications;
     if (updates.location !== undefined) patch.location = updates.location;
     if (updates.estado !== undefined) patch.estado = updates.estado;
+    if (updates.variants !== undefined) patch.variants = updates.variants;
 
     await api.patch(`/products/${id}`, patch);
     bump();

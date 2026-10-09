@@ -21,9 +21,9 @@ async function createOrderTx({ buyerId, items, subtotal, shipping, total, amount
 
     for (const it of items) {
       await conn.query(
-        `INSERT INTO order_items (oit_order_id, oit_product_id, oit_seller_id, oit_quantity, oit_unit_price)
-         VALUES (?, ?, ?, ?, ?)`,
-        [orderId, it.id, it.sellerId || null, it.quantity, it.price]
+        `INSERT INTO order_items (oit_order_id, oit_product_id, oit_variant_id, oit_variant_label, oit_seller_id, oit_quantity, oit_unit_price)
+         VALUES (?, ?, ?, ?, ?, ?, ?)`,
+        [orderId, it.id, it.variantId || null, it.variantLabel || null, it.sellerId || null, it.quantity, it.price]
       );
     }
 
@@ -78,7 +78,7 @@ async function findById(id, buyerId) {
 // vendedor, con el nombre del producto para el mensaje.
 async function getItemsForNotification(orderId) {
   const [rows] = await pool.query(
-    `SELECT oi.oit_seller_id AS seller_id, oi.oit_quantity AS quantity, p.prod_name AS product_name
+    `SELECT oi.oit_seller_id AS seller_id, oi.oit_quantity AS quantity, CONCAT(p.prod_name, COALESCE(CONCAT(' (', oi.oit_variant_label, ')'), '')) AS product_name
      FROM order_items oi
      JOIN products p ON p.prod_id = oi.oit_product_id
      WHERE oi.oit_order_id = ?`,
@@ -108,7 +108,7 @@ async function listByBuyer(buyerId, limit = 50) {
   if (orders.length === 0) return [];
   const [items] = await pool.query(
     `SELECT oi.oit_order_id AS order_id, oi.oit_product_id AS product_id, oi.oit_quantity AS quantity,
-            oi.oit_unit_price AS unit_price, p.prod_name AS name
+            oi.oit_unit_price AS unit_price, CONCAT(p.prod_name, COALESCE(CONCAT(' (', oi.oit_variant_label, ')'), '')) AS name
      FROM order_items oi JOIN products p ON p.prod_id = oi.oit_product_id
      WHERE oi.oit_order_id IN (?)`,
     [orders.map((o) => o.ord_id)]

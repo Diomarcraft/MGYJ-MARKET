@@ -79,12 +79,18 @@ const createCheckout = asyncHandler(async (req, res) => {
     }
     const qty = Number(it.quantity);
     if (!Number.isSafeInteger(qty) || qty < 1) return res.status(400).json({ error: "Cantidad inválida en el carrito." });
-    const available = Number(p.prod_stock || 0);
-    if (available <= 0) return res.status(409).json({ error: `"${p.prod_name}" está agotado. Quítalo de tu carrito.` });
+    // Con talla/color se mira el stock de esa combinación.
+    const label = it.variantLabel ? `${p.prod_name} (${it.variantLabel})` : p.prod_name;
+    if (!it.available) return res.status(409).json({ error: `"${label}" ya no está disponible. Quítalo del carrito y elige otra opción.` });
+    const available = it.variantId ? Number(it.stock || 0) : Number(p.prod_stock || 0);
+    if (available <= 0) return res.status(409).json({ error: `"${label}" está agotado. Quítalo de tu carrito.` });
     if (qty > available) {
-      return res.status(409).json({ error: `Solo quedan ${available} unidad(es) de "${p.prod_name}". Ajusta la cantidad en tu carrito.` });
+      return res.status(409).json({ error: `Solo quedan ${available} unidad(es) de "${label}". Ajusta la cantidad en tu carrito.` });
     }
-    items.push({ id: p.prod_id, name: p.prod_name, sellerId: p.prod_seller_id, quantity: qty, price: Math.round(Number(p.prod_price)) });
+    items.push({
+      id: p.prod_id, name: p.prod_name, sellerId: p.prod_seller_id, quantity: qty, price: Math.round(Number(p.prod_price)),
+      variantId: it.variantId || null, variantLabel: it.variantLabel || null,
+    });
   }
 
   const subtotal = items.reduce((sum, it) => sum + it.price * it.quantity, 0);
@@ -399,7 +405,7 @@ const config = asyncHandler(async (req, res) => {
 // Correos de la compra: al comprador (resumen) y a cada vendedor (su parte).
 async function emailPurchase(order, isCod) {
   const [items] = await pool.query(
-    `SELECT oi.oit_seller_id AS seller_id, oi.oit_quantity AS quantity, oi.oit_unit_price AS unit_price, p.prod_name AS name
+    `SELECT oi.oit_seller_id AS seller_id, oi.oit_quantity AS quantity, oi.oit_unit_price AS unit_price, CONCAT(p.prod_name, COALESCE(CONCAT(' (', oi.oit_variant_label, ')'), '')) AS name
      FROM order_items oi JOIN products p ON p.prod_id = oi.oit_product_id WHERE oi.oit_order_id = ?`,
     [order.ord_id]
   );

@@ -8,15 +8,23 @@ export interface CartItem {
   image: string;
   seller: string;
   quantity: number;
-  stock?: number; // unidades disponibles del producto (las envía el backend)
+  stock?: number; // unidades disponibles (del producto o de la variante elegida)
+  // Talla/color elegidos (0 o vacío = el producto no tiene variantes).
+  variantId?: number;
+  variantLabel?: string;
+  available?: boolean;
 }
+
+// Una línea del carrito = producto + variante.
+const mismaLinea = (a: { id: number; variantId?: number }, id: number, variantId = 0) =>
+  a.id === id && (a.variantId || 0) === (variantId || 0);
 
 interface CartContextType {
   items: CartItem[];
   // Devuelve false si ya no hay más unidades disponibles para agregar.
   addItem: (item: Omit<CartItem, "quantity">) => boolean;
-  removeItem: (id: number) => void;
-  updateQuantity: (id: number, quantity: number) => void;
+  removeItem: (id: number, variantId?: number) => void;
+  updateQuantity: (id: number, quantity: number, variantId?: number) => void;
   clearCart: () => void;
   total: number;
   itemCount: number;
@@ -70,7 +78,7 @@ export function CartProvider({ children }: { children: ReactNode }) {
   // real para no mostrar una cantidad que no se puede comprar.
   const syncItem = async (item: CartItem) => {
     try {
-      const { items: remote } = await api.put<{ items: CartItem[] }>("/cart/items", { productId: item.id, quantity: item.quantity });
+      const { items: remote } = await api.put<{ items: CartItem[] }>("/cart/items", { productId: item.id, variantId: item.variantId || 0, quantity: item.quantity });
       setItems(remote);
     } catch (err) {
       alert(err instanceof ApiError ? err.message : "No se pudo actualizar el carrito.");
@@ -78,8 +86,8 @@ export function CartProvider({ children }: { children: ReactNode }) {
     }
   };
 
-  const removeRemoteItem = async (productId: number) => {
-    await api.delete(`/cart/items/${productId}`);
+  const removeRemoteItem = async (productId: number, variantId = 0) => {
+    await api.delete(`/cart/items/${productId}?variant=${variantId}`);
   };
 
   const clearRemoteCart = async () => {
@@ -88,18 +96,19 @@ export function CartProvider({ children }: { children: ReactNode }) {
 
   // ── Acciones del carrito ───────────────────────────────────
   const addItem = (item: Omit<CartItem, "quantity">) => {
-    const existing = items.find((i) => i.id === item.id);
+    const v = item.variantId || 0;
+    const existing = items.find((i) => mismaLinea(i, item.id, v));
     const stock = item.stock ?? existing?.stock;
     const nextQty = (existing?.quantity ?? 0) + 1;
     if (stock !== undefined && nextQty > stock) return false;
 
     setItems((prev) => {
-      const found = prev.find((i) => i.id === item.id);
+      const found = prev.find((i) => mismaLinea(i, item.id, v));
       const newItems = found
-        ? prev.map((i) => (i.id === item.id ? { ...i, stock: stock ?? i.stock, quantity: i.quantity + 1 } : i))
-        : [...prev, { ...item, quantity: 1 }];
+        ? prev.map((i) => (mismaLinea(i, item.id, v) ? { ...i, stock: stock ?? i.stock, quantity: i.quantity + 1 } : i))
+        : [...prev, { ...item, variantId: v, quantity: 1 }];
 
-      const updated = newItems.find((i) => i.id === item.id)!;
+      const updated = newItems.find((i) => mismaLinea(i, item.id, v))!;
       if (isLoggedIn) syncItem(updated);
       else saveLocalCart(newItems);
       return newItems;
@@ -107,22 +116,22 @@ export function CartProvider({ children }: { children: ReactNode }) {
     return true;
   };
 
-  const removeItem = (id: number) => {
+  const removeItem = (id: number, variantId = 0) => {
     setItems((prev) => {
-      const newItems = prev.filter((i) => i.id !== id);
-      if (isLoggedIn) removeRemoteItem(id);
+      const newItems = prev.filter((i) => !mismaLinea(i, id, variantId));
+      if (isLoggedIn) removeRemoteItem(id, variantId);
       else saveLocalCart(newItems);
       return newItems;
     });
   };
 
-  const updateQuantity = (id: number, quantity: number) => {
-    if (quantity <= 0) { removeItem(id); return; }
-    const current = items.find((i) => i.id === id);
+  const updateQuantity = (id: number, quantity: number, variantId = 0) => {
+    if (quantity <= 0) { removeItem(id, variantId); return; }
+    const current = items.find((i) => mismaLinea(i, id, variantId));
     if (current?.stock !== undefined && quantity > current.stock) return; // no hay más unidades
     setItems((prev) => {
-      const newItems = prev.map((i) => (i.id === id ? { ...i, quantity } : i));
-      const updated = newItems.find((i) => i.id === id)!;
+      const newItems = prev.map((i) => (mismaLinea(i, id, variantId) ? { ...i, quantity } : i));
+      const updated = newItems.find((i) => mismaLinea(i, id, variantId))!;
       if (isLoggedIn) syncItem(updated);
       else saveLocalCart(newItems);
       return newItems;

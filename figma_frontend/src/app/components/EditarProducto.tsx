@@ -4,6 +4,7 @@ import { useState } from "react";
 import { useProducts, useProduct, type Producto } from "../context/ProductContext";
 import { EspecificacionesEditor, validateSpecs, emptySpec, type Spec } from "./EspecificacionesTecnicas";
 import { optimizarImagen } from "../../lib/imagenes";
+import { EditorVariantes, variantesDesdeProducto, variantesPayload, problemaVariantes, stockTotal, type VariantesForm } from "./EditorVariantes";
 
 interface EditarProductoProps {
   onNavigate: (view: string) => void;
@@ -42,6 +43,7 @@ function EditarProductoForm({ onNavigate, producto }: { onNavigate: (view: strin
   const [descripcion, setDescripcion] = useState(producto?.description ?? "");
   const [precio, setPrecio] = useState(producto?.price?.toString() ?? "");
   const [cantidad, setCantidad] = useState(String(producto?.stock ?? 1));
+  const [variantes, setVariantes] = useState<VariantesForm>(() => variantesDesdeProducto(producto?.variants));
   const [categoria, setCategoria] = useState(producto?.category ?? "");
   const [ubicacion, setUbicacion] = useState(producto?.location ?? "");
   const [imagenes, setImagenes] = useState<string[]>(producto?.images ?? (producto?.image ? [producto.image] : []));
@@ -97,8 +99,13 @@ function EditarProductoForm({ onNavigate, producto }: { onNavigate: (view: strin
       return;
     }
 
-    const stock = Number(cantidad);
-    if (cantidad === "" || !Number.isInteger(stock) || stock < 0 || stock > 9999) {
+    const errorVariantes = problemaVariantes(variantes);
+    if (errorVariantes) {
+      setError(errorVariantes);
+      return;
+    }
+    const stock = variantes.activo ? stockTotal(variantes) : Number(cantidad);
+    if (!variantes.activo && (cantidad === "" || !Number.isInteger(stock) || stock < 0 || stock > 9999)) {
       setError("La cantidad disponible debe ser un número entero entre 0 y 9999.");
       return;
     }
@@ -122,6 +129,8 @@ function EditarProductoForm({ onNavigate, producto }: { onNavigate: (view: strin
         image: imagenes[0],
         images: imagenes,
         specifications: validSpecs,
+        // null = el producto deja de tener talla/color.
+        variants: variantesPayload(variantes),
       });
       onNavigate("mis-productos");
     } catch (err) {
@@ -227,8 +236,9 @@ function EditarProductoForm({ onNavigate, producto }: { onNavigate: (view: strin
                 min="0"
                 max="9999"
                 step="1"
-                value={cantidad}
+                value={variantes.activo ? String(stockTotal(variantes)) : cantidad}
                 onChange={(e) => setCantidad(e.target.value.replace(/[^0-9]/g, ""))}
+                disabled={variantes.activo}
                 required
                 placeholder="1"
                 className="w-full px-4 py-3 bg-muted rounded-lg border border-border focus:outline-none focus:ring-2 focus:ring-[#1a2e5a]/40 transition-all"
@@ -266,6 +276,8 @@ function EditarProductoForm({ onNavigate, producto }: { onNavigate: (view: strin
           </div>
 
           {/* Especificaciones (máximo 10) */}
+          <EditorVariantes value={variantes} onChange={setVariantes} />
+
           <EspecificacionesEditor specs={specs} onChange={setSpecs} />
 
           {/* Imágenes */}

@@ -62,6 +62,36 @@ function StarRating({
   );
 }
 
+// Botones de una característica (Talla, Color…). Las opciones sin
+// unidades se ven tachadas pero se pueden elegir para avisar.
+function SelectorVariante({ titulo, opciones, valor, agotada, onElegir }: {
+  titulo: string; opciones: string[]; valor: string; agotada: (v: string) => boolean; onElegir: (v: string) => void;
+}) {
+  return (
+    <fieldset>
+      <legend className="text-sm font-medium text-foreground mb-1.5">{titulo}{valor && <span className="text-muted-foreground font-normal">: {valor}</span>}</legend>
+      <div className="flex flex-wrap gap-2">
+        {opciones.map((o) => {
+          const sinStock = agotada(o);
+          return (
+            <button
+              key={o}
+              type="button"
+              aria-pressed={valor === o}
+              onClick={() => onElegir(o)}
+              className={`min-w-[44px] px-3 py-2 rounded-lg border text-sm transition-all ${
+                valor === o ? "border-[#1a2e5a] bg-[#1a2e5a] text-white" : "border-border bg-white hover:border-[#1a2e5a]/50"
+              } ${sinStock ? "line-through opacity-50" : ""}`}
+            >
+              {o}{sinStock && <span className="sr-only"> (agotado)</span>}
+            </button>
+          );
+        })}
+      </div>
+    </fieldset>
+  );
+}
+
 export function DetalleProducto({ onNavigate, productId, isVisitor }: DetalleProductoProps) {
   const { addReview, incrementViews } = useProducts();
   const { addItem, items: cartItems } = useCart();
@@ -71,6 +101,8 @@ export function DetalleProducto({ onNavigate, productId, isVisitor }: DetallePro
   const canBuy = !isVisitor && !isVendor;
 
   const [selectedImage, setSelectedImage] = useState(0);
+  const [sel1, setSel1] = useState("");
+  const [sel2, setSel2] = useState("");
   const [addedToCart, setAddedToCart] = useState(false);
   const [reviewRating, setReviewRating] = useState(0);
   const [reviewComment, setReviewComment] = useState("");
@@ -158,10 +190,18 @@ export function DetalleProducto({ onNavigate, productId, isVisitor }: DetallePro
       ? product.reviews.reduce((s, r) => s + r.rating, 0) / product.reviews.length
       : 0;
 
-  const inCart = cartItems.find((i) => i.id === product.id)?.quantity ?? 0;
-  const stock = product.stock ?? 0;
-  const soldOut = stock <= 0;
-  const cartIsFull = !soldOut && inCart >= stock;
+  // Talla/color: hay que elegir la combinación; cada una tiene su stock.
+  const variantes = product.variants && product.variants.items.length ? product.variants : null;
+  const valores1 = variantes ? [...new Set(variantes.items.map((v) => v.value1))] : [];
+  const valores2 = variantes?.label2 ? [...new Set(variantes.items.filter((v) => !sel1 || v.value1 === sel1).map((v) => v.value2))] : [];
+  const elegida = variantes ? variantes.items.find((v) => v.value1 === sel1 && (!variantes.label2 || v.value2 === sel2)) ?? null : null;
+  const faltaElegir = !!variantes && !elegida;
+
+  const inCart = cartItems.find((i) => i.id === product.id && (i.variantId || 0) === (elegida?.id || 0))?.quantity ?? 0;
+  const stockTotal = product.stock ?? 0;
+  const stock = variantes ? (elegida?.stock ?? 0) : stockTotal;
+  const soldOut = stockTotal <= 0;
+  const cartIsFull = !soldOut && !faltaElegir && inCart >= stock;
 
   const cartPayload = () => ({
     id: product.id,
@@ -170,10 +210,16 @@ export function DetalleProducto({ onNavigate, productId, isVisitor }: DetallePro
     image: product.image,
     seller: product.seller,
     stock,
+    variantId: elegida?.id ?? 0,
+    variantLabel: elegida && variantes
+      ? [`${variantes.label1}: ${elegida.value1}`, variantes.label2 ? `${variantes.label2}: ${elegida.value2}` : ""].filter(Boolean).join(" · ")
+      : "",
   });
 
   const handleAddToCart = () => {
     setStockMsg(null);
+    if (faltaElegir) { setStockMsg(`Elige ${[variantes!.label1, variantes!.label2].filter(Boolean).join(" y ").toLowerCase()}.`); return; }
+    if (stock <= 0) { setStockMsg("Esa combinación está agotada. Elige otra."); return; }
     if (!addItem(cartPayload())) {
       setStockMsg(`Ya tienes en tu carrito todas las unidades disponibles (${stock}).`);
       return;
@@ -184,6 +230,7 @@ export function DetalleProducto({ onNavigate, productId, isVisitor }: DetallePro
 
   const handleBuyNow = () => {
     // Si ya está en el carrito no se suma otra unidad: solo se va a pagar.
+    if (faltaElegir || stock <= 0) { handleAddToCart(); return; }
     if (inCart === 0 && !addItem(cartPayload())) return;
     onNavigate("checkout");
   };
@@ -336,8 +383,33 @@ export function DetalleProducto({ onNavigate, productId, isVisitor }: DetallePro
                 <p className={`text-sm mb-3 ${soldOut ? "text-red-600" : "text-muted-foreground"}`}>
                   {soldOut
                     ? "Sin unidades disponibles por ahora"
-                    : `${stock} ${stock === 1 ? "unidad disponible" : "unidades disponibles"}`}
+                    : variantes
+                      ? elegida
+                        ? (elegida.stock > 0 ? `${elegida.stock} ${elegida.stock === 1 ? "unidad disponible" : "unidades disponibles"} en esta opción` : "Esta opción está agotada")
+                        : `Elige ${[variantes.label1, variantes.label2].filter(Boolean).join(" y ").toLowerCase()}`
+                      : `${stock} ${stock === 1 ? "unidad disponible" : "unidades disponibles"}`}
                 </p>
+              )}
+
+              {variantes && product.estado === "activo" && !soldOut && (
+                <div className="space-y-3 mb-4">
+                  <SelectorVariante
+                    titulo={variantes.label1}
+                    opciones={valores1}
+                    valor={sel1}
+                    agotada={(v) => !variantes.items.some((x) => x.value1 === v && x.stock > 0)}
+                    onElegir={(v) => { setSel1(v); setStockMsg(null); if (variantes.label2 && !variantes.items.some((x) => x.value1 === v && x.value2 === sel2)) setSel2(""); }}
+                  />
+                  {variantes.label2 && (
+                    <SelectorVariante
+                      titulo={variantes.label2}
+                      opciones={valores2}
+                      valor={sel2}
+                      agotada={(v) => !variantes.items.some((x) => (!sel1 || x.value1 === sel1) && x.value2 === v && x.stock > 0)}
+                      onElegir={(v) => { setSel2(v); setStockMsg(null); }}
+                    />
+                  )}
+                </div>
               )}
 
               {product.reviews.length > 0 && (

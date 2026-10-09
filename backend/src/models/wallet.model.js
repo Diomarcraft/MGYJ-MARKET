@@ -142,7 +142,7 @@ async function listMovements(userId, { limit = 50, offset = 0 } = {}) {
 
 async function listSales(userId, limit = 50) {
   const [rows] = await pool.query(
-    `SELECT s.*, p.prod_name
+    `SELECT s.*, CONCAT(p.prod_name, COALESCE(CONCAT(' (', oi.oit_variant_label, ')'), '')) AS prod_name
      FROM seller_sales s
      JOIN order_items oi ON oi.oit_id = s.sale_order_item_id
      JOIN products p ON p.prod_id = oi.oit_product_id

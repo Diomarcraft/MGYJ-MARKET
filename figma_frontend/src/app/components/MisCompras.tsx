@@ -226,8 +226,8 @@ export function MisCompras({ onNavigate }: MisComprasProps) {
                   </div>
 
                   <ul className="text-sm text-foreground space-y-1 mb-3">
-                    {o.items.map((it) => (
-                      <li key={it.productId} className="flex justify-between gap-3">
+                    {o.items.map((it, idx) => (
+                      <li key={`${it.productId}-${idx}`} className="flex justify-between gap-3">
                         <span className="truncate">{it.quantity} × {it.name}</span>
                         <span className="text-muted-foreground whitespace-nowrap">{cop(it.unitPrice * it.quantity)}</span>
                       </li>

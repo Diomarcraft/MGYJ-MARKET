@@ -204,7 +204,7 @@ async function listForAdmin(status) {
     `SELECT c.*, o.ord_total, o.ord_subtotal, o.ord_payment_method, u.user_email AS buyer_email,
             (SELECT GROUP_CONCAT(DISTINCT su.user_email) FROM order_items oi JOIN users su ON su.user_id = oi.oit_seller_id
               WHERE oi.oit_order_id = c.clm_order_id) AS seller_emails,
-            (SELECT GROUP_CONCAT(CONCAT(oi.oit_quantity, ' × ', p.prod_name) SEPARATOR ', ') FROM order_items oi
+            (SELECT GROUP_CONCAT(CONCAT(oi.oit_quantity, ' × ', CONCAT(p.prod_name, COALESCE(CONCAT(' (', oi.oit_variant_label, ')'), ''))) SEPARATOR ', ') FROM order_items oi
               JOIN products p ON p.prod_id = oi.oit_product_id WHERE oi.oit_order_id = c.clm_order_id) AS items_text
      FROM order_claims c
      JOIN orders o ON o.ord_id = c.clm_order_id
