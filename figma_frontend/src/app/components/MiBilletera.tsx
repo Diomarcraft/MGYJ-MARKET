@@ -6,6 +6,8 @@ import {
 import { useEffect, useRef, useState } from "react";
 import { api, ApiError } from "../../lib/api";
 import { BarraPagina } from "./BarraPagina";
+import { VerificacionIdentidad } from "./VerificacionIdentidad";
+import { useUser } from "../context/UserContext";
 
 interface MiBilleteraProps {
   onNavigate: (view: string) => void;
@@ -135,6 +137,7 @@ const MOVEMENT_SIGN: Record<string, number> = {
 const ACCOUNT_LABEL: Record<AccountType, string> = { BANK: "Cuenta bancaria", NEQUI: "Nequi", DAVIPLATA: "Daviplata" };
 
 export function MiBilletera({ onNavigate }: MiBilleteraProps) {
+  const { currentUser } = useUser();
   const [summary, setSummary] = useState<Summary | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -406,6 +409,9 @@ export function MiBilletera({ onNavigate }: MiBilleteraProps) {
                 )}
               </motion.div>
             )}
+
+            {/* Verificación de identidad (antes del primer retiro) */}
+            <VerificacionIdentidad esEmpresa={!!currentUser?.isCompany} />
 
             {/* Retirar */}
             <motion.div initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.05 }}

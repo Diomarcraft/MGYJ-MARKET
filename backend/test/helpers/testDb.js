@@ -28,6 +28,7 @@ Object.assign(process.env, {
   WITHDRAWAL_COOLDOWN_DAYS: "3",
   PAYOUT_ENCRYPTION_KEY: crypto.randomBytes(32).toString("hex"),
   UPLOADS_DIR: fs.mkdtempSync(path.join(os.tmpdir(), "mgyj-it-uploads-")),
+  PRIVATE_UPLOADS_DIR: fs.mkdtempSync(path.join(os.tmpdir(), "mgyj-it-private-")),
   RECONCILE_INTERVAL_SECONDS: "0",
   NODE_ENV: "test",
 });

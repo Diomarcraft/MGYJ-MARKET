@@ -12,6 +12,9 @@ backend/uploads/*
 backend/uploads/products/*
 !backend/uploads/products/.gitkeep
 
+# Documentos de identidad de vendedores (cifrados, nunca a git)
+backend/private_uploads/
+
 # Copias de seguridad (contienen datos personales)
 backend/backups/
 

@@ -148,6 +148,8 @@ const requestWithdrawal = asyncHandler(async (req, res) => {
   if (finance.PAYOUT_MODE === "simulated" && ["APPROVED", "FAILED"].includes(String(simulateResult || "").toUpperCase())) {
     options.simulateResult = String(simulateResult).toUpperCase();
   }
+  // Antes del primer retiro: identidad verificada (los admins no la necesitan).
+  await require("../services/verification.service").assertCanWithdraw(req.userId);
   const withdrawal = await withdrawalService.requestWithdrawal(req.userId, options);
   res.status(201).json({ withdrawal });
 });

@@ -691,4 +691,51 @@ test("API de punta a punta", { skip: db.SKIP, timeout: 180000 }, async (t) => {
     assert.strictEqual(reg.status, 400);
     assert.ok(reg.body.fields.password, JSON.stringify(reg.body));
   });
+
+  await t.test("verificación de vendedores: sin aprobar no hay retiro; documentos privados", async () => {
+    const v = await mkUser("vendeverif", "vendedor", "ClaveVende123");
+    const tk = (await login(v.email, v.password, "10.13.0.1")).body.token;
+    const st = await call("GET", "/verification", { token: tk });
+    assert.strictEqual(st.body.status, "NONE");
+    const blocked = await call("POST", "/wallet/withdrawals", { token: tk, body: { amount: 20000 } });
+    assert.strictEqual(blocked.status, 403);
+    assert.strictEqual(blocked.body.code, "VERIFICATION_REQUIRED");
+
+    assert.strictEqual((await call("POST", "/verification", { token: tk, body: { fullName: "Vende Prueba", docType: "CC", docNumber: "123456789" } })).status, 400);
+    const sent = await call("POST", "/verification", {
+      token: tk, body: { fullName: "Vende Verif Prueba", docType: "CC", docNumber: "1.090.123.456", front: PNG_1PX, back: PNG_1PX },
+    });
+    assert.strictEqual(sent.status, 201, JSON.stringify(sent.body));
+    assert.strictEqual(sent.body.verification.docNumber, "1090123456");
+    assert.strictEqual((await call("POST", "/verification", { token: tk, body: { fullName: "Vende Verif Prueba", docType: "CC", docNumber: "1090123456", front: PNG_1PX } })).status, 409);
+    const pending = await call("POST", "/wallet/withdrawals", { token: tk, body: { amount: 20000 } });
+    assert.match(pending.body.error, /revisando/);
+
+    // El archivo en disco está cifrado y no se publica en /uploads.
+    const [[row]] = await pool.query("SELECT sver_id, sver_front_file f FROM seller_verifications WHERE sver_user_id = ?", [v.id]);
+    const fs = require("fs");
+    const { PRIVATE_ROOT } = require("../src/services/verification.service");
+    const raw = fs.readFileSync(require("path").join(PRIVATE_ROOT, "verifications", row.f));
+    assert.ok(!raw.includes(Buffer.from("PNG")), "cifrado");
+    assert.strictEqual((await fetch(`${base.replace("/api", "")}/uploads/verifications/${row.f}`)).status, 404);
+
+    // Solo un admin ve el documento y decide.
+    const admin = await mkUser("revisor", "admin", "Clave.Revisor.2026");
+    const atk = (await login(admin.email, admin.password, "10.13.0.2")).body.token;
+    assert.strictEqual((await fetch(`${base}/admin/verifications/${row.sver_id}/files/front`, { headers: { Authorization: `Bearer ${tk}`, "X-Forwarded-For": "10.13.0.9" } })).status, 403);
+    const img = await fetch(`${base}/admin/verifications/${row.sver_id}/files/front`, { headers: { Authorization: `Bearer ${atk}`, "X-Forwarded-For": "10.13.0.2" } });
+    assert.strictEqual(img.headers.get("content-type"), "image/png");
+    assert.ok(Buffer.from(await img.arrayBuffer()).subarray(1, 4).equals(Buffer.from("PNG")));
+    const list = await call("GET", "/admin/verifications", { token: atk });
+    assert.ok(list.body.verifications.some((x) => x.id === row.sver_id));
+
+    assert.strictEqual((await call("PATCH", `/admin/verifications/${row.sver_id}`, { token: atk, body: { action: "reject" } })).status, 400);
+    const b = sink.messages.length;
+    assert.strictEqual((await call("PATCH", `/admin/verifications/${row.sver_id}`, { token: atk, body: { action: "approve" } })).status, 200);
+    assert.match((await sink.next(b)).decoded, /verificada/);
+    assert.strictEqual((await call("GET", "/verification", { token: tk })).body.status, "APPROVED");
+    // Ya no es la verificación lo que frena el retiro (no tiene saldo).
+    const after = await call("POST", "/wallet/withdrawals", { token: tk, body: { amount: 20000 } });
+    assert.notStrictEqual(after.body.code, "VERIFICATION_REQUIRED");
+  });
 });

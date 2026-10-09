@@ -19,4 +19,30 @@ router.patch("/claims/:id", ctrl.resolveClaim);
 router.get("/reviews", ctrl.listReviews);
 router.delete("/reviews/:id", ctrl.deleteReview);
 
+// Verificación de identidad de vendedores (ver verification.service.js).
+const verification = require("../services/verification.service");
+const { asyncHandler } = require("../middlewares/error.middleware");
+router.get("/verifications", asyncHandler(async (req, res) => {
+  res.json({ verifications: await verification.listForAdmin(req.query.status || "PENDING") });
+}));
+// Las fotos se descifran solo para el admin; nunca quedan en caché.
+router.get("/verifications/:id(\\d+)/files/:kind(front|back|rut)", asyncHandler(async (req, res) => {
+  const f = await verification.file(req.params.id, req.params.kind);
+  if (!f) return res.status(404).json({ error: "Archivo no disponible." });
+  res.set({ "Content-Type": f.type, "Cache-Control": "no-store", "Content-Disposition": "inline" });
+  res.send(f.data);
+}));
+router.patch("/verifications/:id(\\d+)", asyncHandler(async (req, res) => {
+  const v = await verification.review(req.params.id, req.userId, req.body || {});
+  const approved = v.status === "APPROVED";
+  await require("../models/notification.model").create({
+    userId: v.userId,
+    title: approved ? "Identidad verificada" : "Verificación rechazada",
+    content: approved ? "Ya puedes retirar el dinero de tus ventas." : `Motivo: ${v.reviewNote}. Vuelve a enviar tus documentos desde tu billetera.`,
+  });
+  const user = await require("../models/user.model").findById(v.userId);
+  if (user) await require("../services/emails.service").verificationResult({ to: user.email, name: user.first_name, approved, note: v.reviewNote });
+  res.json({ verification: v });
+}));
+
 module.exports = router;

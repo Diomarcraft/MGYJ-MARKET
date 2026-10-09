@@ -15,7 +15,11 @@ function errorMiddleware(err, req, res, _next) {
   const message = SHOW_REAL_ERRORS || err.expose || status < 500
     ? (err.sqlMessage ? `${err.message} — ${err.sqlMessage}` : err.message)
     : "Error interno del servidor";
-  res.status(status).json({ error: message || "Error interno del servidor" });
+  const body = { error: message || "Error interno del servidor" };
+  // Código para la interfaz (p. ej. VERIFICATION_REQUIRED). Solo en errores
+  // nuestros (expose), nunca los internos de MySQL o Node.
+  if (err.expose && status < 500 && typeof err.code === "string") body.code = err.code;
+  res.status(status).json(body);
 }
 
 function notFoundMiddleware(req, res) {

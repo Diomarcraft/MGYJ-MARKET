@@ -1,9 +1,10 @@
 import { motion } from "motion/react";
-import { ArrowLeft, Users, Package, BarChart3, Ban, Trash2, FileText, Edit2, CheckCircle, RefreshCw, ShoppingBag, MessageSquare, Percent, AlertTriangle, Star } from "lucide-react";
+import { ArrowLeft, Users, Package, BarChart3, Ban, Trash2, FileText, Edit2, CheckCircle, RefreshCw, ShoppingBag, MessageSquare, Percent, AlertTriangle, Star, IdCard } from "lucide-react";
 import { useState, useEffect } from "react";
 import { api, ApiError } from "../../lib/api";
 import { useProducts } from "../context/ProductContext";
 import { BarraPagina } from "./BarraPagina";
+import { AdminVerificaciones } from "./AdminVerificaciones";
 
 interface AdminProps {
   onNavigate: (view: string) => void;
@@ -92,7 +93,7 @@ const cop = (n: number) => `$${Number(n || 0).toLocaleString("es-CO")}`;
 
 export function Admin({ onNavigate }: AdminProps) {
   const { refresh: refreshCatalog } = useProducts();
-  const [activeTab, setActiveTab] = useState<"usuarios" | "productos" | "estadisticas" | "finanzas" | "reclamos" | "resenas">("usuarios");
+  const [activeTab, setActiveTab] = useState<"usuarios" | "productos" | "estadisticas" | "finanzas" | "reclamos" | "resenas" | "verificaciones">("usuarios");
 
   // ── Moderación de reseñas ──
   interface ReviewAdmin {
@@ -367,6 +368,11 @@ export function Admin({ onNavigate }: AdminProps) {
           <button onClick={() => setActiveTab("reclamos")} className={tabClass("reclamos")}>
             <span className="flex items-center gap-2">
               <AlertTriangle className="w-4 h-4" /> Reclamos ({claims.filter((c) => c.status === "OPEN").length})
+            </span>
+          </button>
+          <button onClick={() => setActiveTab("verificaciones")} className={tabClass("verificaciones")}>
+            <span className="flex items-center gap-2">
+              <IdCard className="w-4 h-4" /> Verificaciones
             </span>
           </button>
           <button onClick={() => setActiveTab("resenas")} className={tabClass("resenas")}>
@@ -790,6 +796,8 @@ export function Admin({ onNavigate }: AdminProps) {
               )}
             </div>
           )}
+
+          {activeTab === "verificaciones" && <AdminVerificaciones />}
 
           {/* RESEÑAS */}
           {activeTab === "resenas" && (

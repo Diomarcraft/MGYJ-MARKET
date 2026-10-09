@@ -142,4 +142,17 @@ function passwordReset({ to, name, link: resetLink, minutes }) {
   }));
 }
 
-module.exports = { layout, purchaseConfirmed, saleNotice, orderShipped, deliveryConfirmed, passwordReset };
+// ── Vendedor: resultado de la verificación de identidad ──────
+function verificationResult({ to, name, approved, note }) {
+  const url = link("/billetera");
+  return send(to, approved ? "Tu identidad quedó verificada" : "Revisa tu verificación de identidad", layout({
+    greeting: `Hola${name ? " " + name : ""}:`,
+    intro: approved
+      ? "Revisamos tus documentos y tu identidad quedó verificada. Ya puedes retirar el dinero de tus ventas."
+      : "Revisamos tus documentos, pero no pudimos aprobar la verificación.",
+    blocks: approved ? [] : [{ table: [["Motivo", note || "-"]] }, "Vuelve a enviar los documentos desde tu billetera."],
+    button: url && { label: "Ir a mi billetera", url },
+  }));
+}
+
+module.exports = { layout, purchaseConfirmed, saleNotice, orderShipped, deliveryConfirmed, passwordReset, verificationResult };

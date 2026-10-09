@@ -22,6 +22,7 @@ const adminRoutes = require("./routes/admin.routes");
 const favoriteRoutes = require("./routes/favorite.routes");
 const salesRoutes = require("./routes/sales.routes");
 const realtimeRoutes = require("./routes/realtime.routes");
+const verificationRoutes = require("./routes/verification.routes");
 
 const app = express();
 const isProd = process.env.NODE_ENV === "production";
@@ -77,6 +78,7 @@ const IMAGE_ROUTES = [
   /^\/api\/products(\/\d+)?\/?$/,              // publicar / editar producto
   /^\/api\/auth\/(register|me)\/?$/,           // foto de perfil
   /^\/api\/conversations\/\d+\/messages\/?$/,  // foto en el chat
+  /^\/api\/verification\/?$/,                 // documentos del vendedor
 ];
 app.use((req, res, next) => {
   const big = req.method !== "GET" && IMAGE_ROUTES.some((re) => re.test(req.path));
@@ -120,6 +122,7 @@ app.use("/api/admin", adminRoutes);
 app.use("/api/favorites", favoriteRoutes);
 app.use("/api/sales", salesRoutes);
 app.use("/api/realtime", realtimeRoutes);
+app.use("/api/verification", verificationRoutes);
 
 // El 404 de "ruta no encontrada" solo aplica a /api/*: cualquier otra
 // ruta (las páginas de la app web) las maneja Vite — ver server.js,
