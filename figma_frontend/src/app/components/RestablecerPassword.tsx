@@ -3,6 +3,7 @@ import { Lock, Eye, EyeOff, CheckCircle, AlertTriangle } from "lucide-react";
 import { useEffect, useState } from "react";
 import { api, ApiError } from "../../lib/api";
 import mgyjLogo from "@/imports/logo-mgyj.png";
+import { RequisitosContrasena, cumpleRequisitos } from "./RequisitosContrasena";
 
 interface RestablecerPasswordProps {
   token: string;
@@ -10,7 +11,6 @@ interface RestablecerPasswordProps {
   onRequestNew: () => void;  // pedir un enlace nuevo → "¿Olvidaste tu contraseña?"
 }
 
-const MIN_PASSWORD = 8;
 
 type Estado = "validando" | "formulario" | "invalido" | "listo";
 
@@ -41,8 +41,8 @@ export function RestablecerPassword({ token, onDone, onRequestNew }: Restablecer
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setError(null);
-    if (password.length < MIN_PASSWORD) {
-      setError(`La contraseña debe tener al menos ${MIN_PASSWORD} caracteres.`);
+    if (!cumpleRequisitos(password)) {
+      setError("La contraseña no cumple los requisitos.");
       return;
     }
     if (password !== confirm) {
@@ -124,7 +124,7 @@ export function RestablecerPassword({ token, onDone, onRequestNew }: Restablecer
           {estado === "formulario" && (
             <>
               <h2 className="text-foreground mb-2">Crea una contraseña nueva</h2>
-              <p className="text-sm text-muted-foreground mb-6">Mínimo {MIN_PASSWORD} caracteres.</p>
+              <p className="text-sm text-muted-foreground mb-6">Elige una contraseña que no hayas usado antes.</p>
 
               <form onSubmit={handleSubmit} className="space-y-5">
                 <div>
@@ -149,6 +149,7 @@ export function RestablecerPassword({ token, onDone, onRequestNew }: Restablecer
                       {showPassword ? <EyeOff className="w-5 h-5" /> : <Eye className="w-5 h-5" />}
                     </button>
                   </div>
+                  <RequisitosContrasena password={password} />
                 </div>
 
                 <div>

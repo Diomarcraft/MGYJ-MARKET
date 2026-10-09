@@ -10,6 +10,7 @@ import { Button } from "./ui/button";
 import { Badge } from "./ui/badge";
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "./ui/select";
 import { useColombia } from "../data/colombia";
+import { RequisitosContrasena, cumpleRequisitos } from "./RequisitosContrasena";
 
 // Colores de MGYJ MARKET (los mismos del logo y de los botones de la app)
 const NAVY = "#1a2e5a";
@@ -78,7 +79,8 @@ function validate(f: FormState): Record<string, string> {
   if (!/^[A-Za-z0-9._-]{4,50}$/.test(f.username.trim())) {
     e.username = "Usa 4 a 50 caracteres: letras, números, punto o guion.";
   }
-  if (f.password.length < 8) e.password = "La contraseña debe tener al menos 8 caracteres.";
+  const persona = { email: f.email, username: f.username, firstName: f.firstName, lastName: f.lastName, documentNumber: f.documentNumber };
+  if (!cumpleRequisitos(f.password, persona)) e.password = "La contraseña no cumple los requisitos de abajo.";
   else if (f.confirmPassword !== f.password) e.confirmPassword = "Las contraseñas no coinciden.";
   if (f.rol === "vendedor" && f.isCompany) {
     if (!f.companyName.trim()) e.companyName = "Escribe el nombre de la empresa.";
@@ -443,7 +445,7 @@ export function RegistroUsuario({ onSuccess }: Props) {
               onChange={(e) => set("username", e.target.value.replace(/\s/g, ""))}
               className={inputCls} {...aria("username")} />
           </Field>
-          <Field id="reg-password" label="Contraseña" required error={err("password")} hint="Mínimo 8 caracteres.">
+          <Field id="reg-password" label="Contraseña" required error={err("password")} >
             <div className="flex gap-2">
               <Input id="reg-password" type={showPassword ? "text" : "password"} value={form.password}
                 autoComplete="new-password" onChange={(e) => set("password", e.target.value)}
@@ -454,6 +456,8 @@ export function RegistroUsuario({ onSuccess }: Props) {
                 {showPassword ? "Ocultar" : "Mostrar"}
               </Button>
             </div>
+            <RequisitosContrasena password={form.password}
+              persona={{ email: form.email, username: form.username, firstName: form.firstName, lastName: form.lastName, documentNumber: form.documentNumber }} />
           </Field>
           <Field id="reg-confirmPassword" label="Confirmar contraseña" required error={err("confirmPassword")}>
             <Input id="reg-confirmPassword" type={showPassword ? "text" : "password"} value={form.confirmPassword}

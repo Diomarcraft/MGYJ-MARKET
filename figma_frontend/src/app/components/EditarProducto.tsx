@@ -112,7 +112,7 @@ function EditarProductoForm({ onNavigate, producto }: { onNavigate: (view: strin
     setIsLoading(true);
 
     try {
-      await updateProduct(productId, {
+      await updateProduct(producto.id, {
         name: nombre.trim(),
         description: descripcion.trim(),
         price: parseFloat(precio),

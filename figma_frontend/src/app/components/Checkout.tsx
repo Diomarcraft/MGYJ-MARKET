@@ -5,6 +5,7 @@ import { useCart } from "../context/CartContext";
 import { useUser } from "../context/UserContext";
 import { useColombia } from "../data/colombia";
 import { api, ApiError } from "../../lib/api";
+import { validarEntrega, type ErroresEntrega } from "../../lib/entrega";
 
 interface CheckoutProps {
   onNavigate: (view: string) => void;
@@ -63,6 +64,7 @@ export function Checkout({ onNavigate }: CheckoutProps) {
   const [city, setCity] = useState("");
   const [region, setRegion] = useState("");
   const [deliveryPhone, setDeliveryPhone] = useState("");
+  const [deliveryErrors, setDeliveryErrors] = useState<ErroresEntrega>({});
   // Departamento y municipio de la lista oficial (DANE); los nombres se
   // envían como ciudad y región de entrega.
   const { departamentos, municipiosDe } = useColombia();
@@ -176,8 +178,10 @@ export function Checkout({ onNavigate }: CheckoutProps) {
   }, []);
 
   const handleConfirmPurchase = async () => {
-    if (!address.trim() || !city.trim() || !region.trim() || !deliveryPhone.trim()) {
-      alert("Por favor completa la dirección, ciudad, departamento y teléfono de entrega");
+    const errores = validarEntrega({ address, cityCode: deliveryCity, phone: deliveryPhone });
+    setDeliveryErrors(errores);
+    if (Object.keys(errores).length) {
+      document.getElementById(`entrega-${Object.keys(errores)[0]}`)?.focus();
       return;
     }
     setPaymentError(null);
@@ -187,6 +191,8 @@ export function Checkout({ onNavigate }: CheckoutProps) {
         address: address.trim(),
         city: city.trim(),
         region: region.trim(),
+        departmentCode: deliveryDept,
+        cityCode: deliveryCity,
         phone: deliveryPhone.trim(),
         paymentMethod,
       });
@@ -226,6 +232,12 @@ export function Checkout({ onNavigate }: CheckoutProps) {
       window.location.href = `https://checkout.wompi.co/p/?${params.toString()}`;
     } catch (err) {
       setIsLoading(false);
+      // Errores de entrega del servidor: junto a cada campo.
+      if (err instanceof ApiError && err.fields) {
+        setDeliveryErrors(err.fields as ErroresEntrega);
+        setPaymentError("Revisa los datos de entrega.");
+        return;
+      }
       const message = err instanceof ApiError ? err.message : "No se pudo iniciar el pago. Intenta de nuevo.";
       setPaymentError(message);
     }
@@ -371,14 +383,19 @@ export function Checkout({ onNavigate }: CheckoutProps) {
                 </div>
                 <div className="space-y-3">
                   <input
+                    id="entrega-address"
                     type="text"
                     value={address}
-                    onChange={(e) => setAddress(e.target.value)}
-                    placeholder="Dirección completa"
+                    onChange={(e) => { setAddress(e.target.value); setDeliveryErrors((p) => ({ ...p, address: undefined })); }}
+                    placeholder="Dirección completa (ej.: Calle 10 # 20-30, apto 401)"
                     aria-label="Dirección de entrega"
+                    aria-invalid={!!deliveryErrors.address}
+                    aria-describedby={deliveryErrors.address ? "entrega-address-error" : undefined}
+                    maxLength={150}
                     autoComplete="street-address"
                     className="w-full px-4 py-3 bg-input-background rounded-lg border border-border focus:outline-none focus:ring-2 focus:ring-[#1a2e5a]"
                   />
+                  {deliveryErrors.address && <p id="entrega-address-error" role="alert" className="text-sm text-red-700">{deliveryErrors.address}</p>}
                   <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
                     <select
                       value={deliveryDept}
@@ -390,8 +407,10 @@ export function Checkout({ onNavigate }: CheckoutProps) {
                       {departamentos.map((d) => <option key={d.code} value={d.code}>{d.name}</option>)}
                     </select>
                     <select
+                      id="entrega-city"
                       value={deliveryCity}
-                      onChange={(e) => setDeliveryCity(e.target.value)}
+                      onChange={(e) => { setDeliveryCity(e.target.value); setDeliveryErrors((p) => ({ ...p, city: undefined })); }}
+                      aria-invalid={!!deliveryErrors.city}
                       disabled={!deliveryDept}
                       aria-label="Ciudad o municipio de entrega"
                       className="w-full px-4 py-3 bg-input-background rounded-lg border border-border focus:outline-none focus:ring-2 focus:ring-[#1a2e5a]"
@@ -400,15 +419,21 @@ export function Checkout({ onNavigate }: CheckoutProps) {
                       {municipiosDe(deliveryDept).map((c) => <option key={c.code} value={c.code}>{c.name}</option>)}
                     </select>
                   </div>
+                  {deliveryErrors.city && <p role="alert" className="text-sm text-red-700">{deliveryErrors.city}</p>}
                   <input
+                    id="entrega-phone"
                     type="tel"
+                    inputMode="tel"
                     value={deliveryPhone}
-                    onChange={(e) => setDeliveryPhone(e.target.value)}
+                    onChange={(e) => { setDeliveryPhone(e.target.value); setDeliveryErrors((p) => ({ ...p, phone: undefined })); }}
+                    aria-invalid={!!deliveryErrors.phone}
+                    aria-describedby={deliveryErrors.phone ? "entrega-phone-error" : undefined}
                     placeholder="Teléfono de contacto para la entrega"
                     aria-label="Teléfono de contacto para la entrega"
                     autoComplete="tel"
                     className="w-full px-4 py-3 bg-input-background rounded-lg border border-border focus:outline-none focus:ring-2 focus:ring-[#1a2e5a]"
                   />
+                  {deliveryErrors.phone && <p id="entrega-phone-error" role="alert" className="text-sm text-red-700">{deliveryErrors.phone}</p>}
                   <p className="text-xs text-muted-foreground">
                     Comprador: {currentUser?.nombre}
                   </p>

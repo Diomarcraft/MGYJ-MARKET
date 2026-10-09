@@ -112,8 +112,12 @@ async function expireStaleReservations({ processTransaction } = {}) {
   const minutes = reservationMinutes();
   const [rows] = await pool.query(
     `SELECT ord_id, ord_wompi_reference, ord_created_at FROM orders
-     WHERE ord_status = 'PENDING' AND ord_stock_reserved = 1
-       AND ord_created_at < NOW(6) - INTERVAL ? MINUTE
+     WHERE ord_status = 'PENDING'
+       AND ((ord_stock_reserved = 1 AND ord_created_at < NOW(6) - INTERVAL ? MINUTE)
+         -- Órdenes sin reserva (creadas antes de que existiera, o que ya la
+         -- devolvieron): se cierran al día siguiente para que no queden
+         -- para siempre como "Pago pendiente".
+         OR (ord_stock_reserved = 0 AND ord_created_at < NOW(6) - INTERVAL 24 HOUR))
      ORDER BY ord_id LIMIT 50`,
     [minutes]
   );

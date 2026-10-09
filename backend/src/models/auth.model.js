@@ -27,15 +27,61 @@ async function getAccessByUserId(userId) {
   return rows[0] || null;
 }
 
+// Historial (política de contraseñas): hash actual + los anteriores,
+// para no permitir repetir las últimas HISTORY_SIZE.
+const { HISTORY_SIZE } = require("../utils/passwordPolicy");
+function parseHistory(text) {
+  try { const a = JSON.parse(text || "[]"); return Array.isArray(a) ? a : []; } catch { return []; }
+}
+async function recentPasswordHashes(userId) {
+  const [[row]] = await pool.query(
+    `SELECT acce_password_hash, acce_password_history FROM accesses WHERE acce_user_id = ? LIMIT 1`,
+    [userId]
+  );
+  if (!row) return [];
+  return [row.acce_password_hash, ...parseHistory(row.acce_password_history)].slice(0, HISTORY_SIZE);
+}
+// Lee el hash vigente (con bloqueo) y lo pasa al historial.
+async function nextHistory(conn, userId) {
+  const [[row]] = await conn.query(
+    `SELECT acce_password_hash, acce_password_history FROM accesses WHERE acce_user_id = ? FOR UPDATE`,
+    [userId]
+  );
+  if (!row) return "[]";
+  return JSON.stringify([row.acce_password_hash, ...parseHistory(row.acce_password_history)].slice(0, HISTORY_SIZE - 1));
+}
+
 // Cambia la contraseña e incrementa la versión de sesión: todos los JWT
 // emitidos antes quedan inválidos (hay que iniciar sesión de nuevo).
 async function updatePasswordHash(userId, passwordHash) {
-  await pool.query(
-    `UPDATE accesses SET acce_password_hash = ?, acce_password_changed_at = NOW(),
-            acce_token_version = acce_token_version + 1
-     WHERE acce_user_id = ?`,
-    [passwordHash, userId]
+  const conn = await pool.getConnection();
+  try {
+    await conn.beginTransaction();
+    const history = await nextHistory(conn, userId);
+    await conn.query(
+      `UPDATE accesses SET acce_password_hash = ?, acce_password_changed_at = NOW(),
+              acce_token_version = acce_token_version + 1, acce_password_history = ?
+       WHERE acce_user_id = ?`,
+      [passwordHash, history, userId]
+    );
+    await conn.commit();
+  } catch (err) {
+    await conn.rollback();
+    throw err;
+  } finally {
+    conn.release();
+  }
+}
+
+// Dueño de un enlace de recuperación vigente (para aplicar la política
+// de contraseñas con sus datos). null si el enlace no sirve.
+async function recoveryUserId(tokenHash) {
+  const [rows] = await pool.query(
+    `SELECT pasr_user_id FROM password_recoveries
+     WHERE pasr_token = ? AND pasr_is_active = 1 AND pasr_used_at IS NULL AND pasr_expires_at > NOW(6) LIMIT 1`,
+    [tokenHash]
   );
+  return rows[0]?.pasr_user_id ?? null;
 }
 
 // En la base se guarda el HASH del token, nunca el token: quien lea la
@@ -87,12 +133,13 @@ async function resetPasswordWithToken(tokenHash, passwordHash) {
       await conn.commit();
       return state;
     }
+    const history = await nextHistory(conn, rows[0].pasr_user_id);
     await conn.query(
       `UPDATE accesses SET acce_password_hash = ?, acce_password_changed_at = NOW(),
               acce_token_version = acce_token_version + 1,
-              acce_failed_attempts = 0, acce_locked_until = NULL
+              acce_failed_attempts = 0, acce_locked_until = NULL, acce_password_history = ?
        WHERE acce_user_id = ?`,
-      [passwordHash, rows[0].pasr_user_id]
+      [passwordHash, history, rows[0].pasr_user_id]
     );
     await conn.query(`UPDATE password_recoveries SET pasr_used_at = NOW(6), pasr_is_active = 0 WHERE pasr_id = ?`, [rows[0].pasr_id]);
     // Cualquier otro enlace pendiente del mismo usuario deja de servir.
@@ -111,6 +158,7 @@ async function resetPasswordWithToken(tokenHash, passwordHash) {
 }
 
 module.exports = {
+  recentPasswordHashes, recoveryUserId,
   usernameExists,
   getAccessByUsername,
   getAccessByUserId,

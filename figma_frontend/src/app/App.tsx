@@ -320,7 +320,7 @@ function AppContent() {
   }
 
   if (currentView === "catalogo" || currentView === "dashboard") {
-    return <Dashboard onNavigate={setCurrentView} onLogout={handleLogout} userRole={currentUser.rol} />;
+    return <Dashboard onNavigate={setCurrentView} onLogout={handleLogout} userRole={currentUser?.rol ?? "comprador"} />;
   }
 
   if (currentUser && currentView === "publicar-producto") {

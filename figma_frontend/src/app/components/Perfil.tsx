@@ -7,6 +7,7 @@ import { useColombia } from "../data/colombia";
 import { optimizarImagen } from "../../lib/imagenes";
 import { DosPasos } from "./DosPasos";
 import { BarraPagina } from "./BarraPagina";
+import { RequisitosContrasena, cumpleRequisitos } from "./RequisitosContrasena";
 
 interface PerfilProps {
   onNavigate: (view: string) => void;
@@ -162,6 +163,11 @@ export function Perfil({ onNavigate, userRole }: PerfilProps) {
 
   // Mismas reglas que "Crear contraseña nueva" (recuperación). El
   // servidor vuelve a validar todo; esto solo avisa antes de enviar.
+  const personaPolitica = {
+    email: currentUser?.email, username: currentUser?.username, firstName: currentUser?.firstName,
+    lastName: currentUser?.lastName, documentNumber: currentUser?.documentNumber, isAdmin: userRole === "admin",
+  };
+
   const handleChangePassword = async () => {
     setPasswordError(null);
     if (!currentPassword) {
@@ -172,8 +178,8 @@ export function Perfil({ onNavigate, userRole }: PerfilProps) {
       setPasswordError("Escribe la nueva contraseña y su confirmación.");
       return;
     }
-    if (newPassword.length < 8) {
-      setPasswordError("La nueva contraseña debe tener al menos 8 caracteres.");
+    if (!cumpleRequisitos(newPassword, personaPolitica)) {
+      setPasswordError("La nueva contraseña no cumple los requisitos.");
       return;
     }
     if (newPassword !== confirmPassword) {
@@ -567,7 +573,7 @@ export function Perfil({ onNavigate, userRole }: PerfilProps) {
                     {showPasswords ? <EyeOff className="w-5 h-5" /> : <Eye className="w-5 h-5" />}
                   </button>
                 </div>
-                <p className="text-xs text-muted-foreground mt-1">Mínimo 8 caracteres.</p>
+                <RequisitosContrasena password={newPassword} persona={personaPolitica} />
               </div>
 
               <div>

@@ -1,10 +1,10 @@
 import { motion } from "motion/react";
 import {
   Search, Plus, ShoppingBag, MessageCircle, Bell, User, LogOut, ShoppingCart, LayoutDashboard,
-  BarChart2, Wallet, Heart, ChevronDown, Package, Truck,
+  BarChart2, Wallet, Heart, ChevronDown, Package, Truck, ShieldAlert,
 } from "lucide-react";
 import { useState, useEffect } from "react";
-import { useUser } from "../context/UserContext";
+import { useUser, CLAVE_DEBIL_KEY } from "../context/UserContext";
 import { useCart } from "../context/CartContext";
 import { PiePagina } from "./PiePagina";
 import { BarraGarantias } from "./catalogo/BarraGarantias";
@@ -31,6 +31,8 @@ export function Dashboard({ onNavigate, onLogout, userRole }: DashboardProps) {
   const [searchQuery, setSearchQuery] = useState("");
   const [unreadMessages, setUnreadMessages] = useState(0);
   const [unreadNotifs, setUnreadNotifs] = useState(0);
+  const [claveDebil, setClaveDebil] = useState(() => { try { return !!sessionStorage.getItem(CLAVE_DEBIL_KEY); } catch { return false; } });
+  const ocultarAviso = () => { try { sessionStorage.removeItem(CLAVE_DEBIL_KEY); } catch { /* nada */ } setClaveDebil(false); };
   const isSeller = userRole === "vendedor" || userRole === "admin";
   const canBuy = userRole !== "vendedor";
 
@@ -217,6 +219,16 @@ export function Dashboard({ onNavigate, onLogout, userRole }: DashboardProps) {
       </section>
 
       <main className="max-w-7xl mx-auto px-4 py-8">
+        {claveDebil && (
+          <div role="alert" className="flex flex-wrap items-center gap-3 mb-4 p-4 rounded-2xl border border-amber-300 bg-amber-50 text-amber-900">
+            <ShieldAlert className="w-5 h-5 flex-shrink-0" aria-hidden="true" />
+            <p className="text-sm flex-1 min-w-[200px]">
+              <strong>Tu contraseña ya no cumple la política de seguridad.</strong> Cámbiala por una de 10 caracteres o más, con letras y números.
+            </p>
+            <button onClick={() => onNavigate("perfil")} className="px-4 py-2 text-sm rounded-xl bg-[#1a2e5a] text-white hover:bg-[#243d75]">Cambiar ahora</button>
+            <button onClick={ocultarAviso} className="px-3 py-2 text-sm rounded-xl hover:bg-amber-100">Más tarde</button>
+          </div>
+        )}
         <BarraGarantias />
         <SeccionCatalogo
           search={searchQuery}

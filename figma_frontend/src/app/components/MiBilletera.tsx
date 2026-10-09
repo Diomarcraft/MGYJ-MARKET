@@ -318,7 +318,7 @@ export function MiBilletera({ onNavigate }: MiBilleteraProps) {
               <p className="text-3xl font-bold mb-4">{cop(b.available)} COP</p>
               <div className="flex flex-wrap gap-x-6 gap-y-1 text-sm text-white/80">
                 <span>Disponible para retirar: {cop(Math.max(b.available, 0))} COP</span>
-                <span>Comisión MGYJ MARKET: {pct} por venta (ya descontada)</span>
+                <span>Comisión actual: {pct} para ventas nuevas (cada venta conserva la tasa con la que se cobró)</span>
               </div>
             </motion.div>
 
@@ -327,7 +327,7 @@ export function MiBilletera({ onNavigate }: MiBilleteraProps) {
               className="grid grid-cols-2 sm:grid-cols-4 gap-3 mb-6">
               {[
                 { icon: <TrendingUp className="w-4 h-4 text-[#2d7a3a]" />, label: "Ventas", value: b.salesGross },
-                { icon: <Percent className="w-4 h-4 text-[#1a2e5a]" />, label: `Comisiones (${pct})`, value: b.commission },
+                { icon: <Percent className="w-4 h-4 text-[#1a2e5a]" />, label: "Comisiones cobradas", value: b.commission },
                 { icon: <Hourglass className="w-4 h-4 text-amber-600" />, label: "Pendiente", value: b.pending + b.processing },
                 { icon: <ArrowDownToLine className="w-4 h-4 text-green-600" />, label: "Retirado", value: b.withdrawn },
               ].map((card) => (

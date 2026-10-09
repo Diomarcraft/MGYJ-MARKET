@@ -37,7 +37,7 @@ export function MisProductos({ onNavigate }: MisProductosProps) {
     }
   };
 
-  const handleTogglePausa = async (id: number, estado: "activo" | "pausado") => {
+  const handleTogglePausa = async (id: number, estado: "activo" | "pausado" | "eliminado") => {
     setBusyId(id);
     try {
       await updateProduct(id, { estado: estado === "activo" ? "pausado" : "activo" });

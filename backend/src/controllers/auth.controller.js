@@ -13,7 +13,7 @@ const { verifyToken } = require("../utils/jwt");
 const legal = require("../config/legal");
 const { resolveCity } = require("../utils/colombia");
 
-const MIN_PASSWORD = 8;
+const passwordPolicy = require("../utils/passwordPolicy");
 const RECOVERY_MINUTES = 60;
 
 // Hash bcrypt de relleno: si la cuenta no existe se compara igual contra
@@ -23,13 +23,28 @@ const DUMMY_HASH = bcrypt.hashSync("mgyj-cuenta-inexistente", 10);
 // El JWT lleva la versión de sesión del usuario (ver auth.middleware).
 const tokenFor = (row) => signToken({ uid: row.id, tv: Number(row.token_version || 0) });
 
-function validateNewPassword(newPassword, confirmPassword) {
-  if (typeof newPassword !== "string" || newPassword.length < MIN_PASSWORD) {
-    return `La nueva contraseña debe tener al menos ${MIN_PASSWORD} caracteres.`;
-  }
-  if (newPassword.length > 72) return "La contraseña admite máximo 72 caracteres.";
+// Datos de la persona que la política usa para que la contraseña no
+// los contenga (y para exigir más a los administradores).
+function policyUser(row) {
+  return {
+    email: row?.email, username: row?.username, firstName: row?.first_name, lastName: row?.last_name,
+    documentNumber: row?.document_number, isAdmin: row?.role_code === "ADMIN",
+  };
+}
+
+// Política de contraseñas (utils/passwordPolicy.js) + no repetir las
+// últimas 3. Devuelve el problema o null.
+async function newPasswordProblem(newPassword, confirmPassword, row) {
+  if (typeof newPassword !== "string" || !newPassword) return "Escribe la nueva contraseña.";
   if (confirmPassword !== undefined && newPassword !== confirmPassword) {
     return "La nueva contraseña y su confirmación no coinciden.";
+  }
+  const problem = await passwordPolicy.validate(newPassword, policyUser(row));
+  if (problem) return problem;
+  for (const hash of await authModel.recentPasswordHashes(row.id)) {
+    if (await bcrypt.compare(newPassword, hash)) {
+      return `No puedes repetir ninguna de tus últimas ${passwordPolicy.HISTORY_SIZE} contraseñas.`;
+    }
   }
   return null;
 }
@@ -53,6 +68,9 @@ function splitName(fullName) {
 
 const register = asyncHandler(async (req, res) => {
   const fields = validateRegister(req.body);
+  if (!fields.password && (await passwordPolicy.isBreached(String(req.body.password)))) {
+    fields.password = "Esta contraseña apareció en filtraciones de datos de otros sitios. Elige otra.";
+  }
   if (Object.keys(fields).length) {
     return res.status(400).json({ error: Object.values(fields).join(" "), fields });
   }
@@ -159,13 +177,17 @@ const login = asyncHandler(async (req, res) => {
   // Verificación en dos pasos: la contraseña es correcta, pero la sesión
   // solo se entrega con el código de la app (ver loginSecondStep).
   if (await twoFactor.isEnabled(row.id)) {
-    const challenge = signToken({ uid: row.id, tv: Number(row.token_version || 0), purpose: "2fa", idf: identifier }, "5m");
+    const challenge = signToken({ uid: row.id, tv: Number(row.token_version || 0), purpose: "2fa", idf: identifier, weak: weakPassword(password, row) }, "5m");
     return res.json({ twoFactorRequired: true, challenge });
   }
 
   await loginGuard.recordSuccess(attempt);
-  res.json({ token: tokenFor(row), user: userModel.rowToUser(row) });
+  res.json({ token: tokenFor(row), user: userModel.rowToUser(row), passwordWeak: weakPassword(password, row) });
 });
+
+// La contraseña con la que entró ya no cumple la política (cuentas
+// creadas antes): no se bloquea, se le recomienda cambiarla.
+const weakPassword = (password, row) => passwordPolicy.check(password, policyUser(row)).length > 0;
 
 // Segundo paso del inicio de sesión: código de 6 dígitos o de respaldo.
 const loginSecondStep = asyncHandler(async (req, res) => {
@@ -198,7 +220,7 @@ const loginSecondStep = asyncHandler(async (req, res) => {
     return res.status(401).json({ error: "El código no es correcto o ya se usó." });
   }
   await loginGuard.recordSuccess(attempt);
-  res.json({ token: tokenFor(row), user: userModel.rowToUser(row) });
+  res.json({ token: tokenFor(row), user: userModel.rowToUser(row), passwordWeak: !!payload.weak });
 });
 
 const me = asyncHandler(async (req, res) => {
@@ -300,11 +322,11 @@ const changePassword = asyncHandler(async (req, res) => {
   if (!ok) {
     return res.status(403).json({ error: "La contraseña actual no es correcta.", fields: { currentPassword: "No es correcta." } });
   }
-  const problem = validateNewPassword(newPassword, confirmPassword === undefined ? "" : confirmPassword);
-  if (problem) return res.status(400).json({ error: problem, fields: { newPassword: problem } });
-  if (await bcrypt.compare(newPassword, access.acce_password_hash)) {
+  if (typeof newPassword === "string" && newPassword && (await bcrypt.compare(newPassword, access.acce_password_hash))) {
     return res.status(400).json({ error: "La nueva contraseña debe ser diferente de la actual.", fields: { newPassword: "Debe ser diferente." } });
   }
+  const problem = await newPasswordProblem(newPassword, confirmPassword === undefined ? "" : confirmPassword, req.userRow);
+  if (problem) return res.status(400).json({ error: problem, fields: { newPassword: problem } });
   const hash = await bcrypt.hash(newPassword, 10);
   // Incrementa la versión de sesión: se cierran TODAS las sesiones,
   // incluida esta; el usuario debe iniciar sesión otra vez.
@@ -380,7 +402,9 @@ const validateResetToken = asyncHandler(async (req, res) => {
 const resetPassword = asyncHandler(async (req, res) => {
   const { token, newPassword, confirmPassword } = req.body || {};
   if (!isTokenFormat(token)) return recoveryFailure(res, "INVALID");
-  const problem = validateNewPassword(newPassword, confirmPassword === undefined ? "" : confirmPassword);
+  const ownerId = await authModel.recoveryUserId(sha256(token));
+  if (!ownerId) return recoveryFailure(res, await authModel.inspectRecoveryToken(sha256(token)));
+  const problem = await newPasswordProblem(newPassword, confirmPassword === undefined ? "" : confirmPassword, await userModel.findById(ownerId));
   if (problem) return res.status(400).json({ error: problem, fields: { newPassword: problem } });
   const hash = await bcrypt.hash(newPassword, 10);
   // Canjea el token (un solo uso), cambia la contraseña, levanta el modo

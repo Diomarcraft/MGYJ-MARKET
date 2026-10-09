@@ -75,6 +75,16 @@ interface UserContextType {
 
 const UserContext = createContext<UserContextType | undefined>(undefined);
 
+// La contraseña con la que se entró no cumple la política actual: el
+// inicio muestra un aviso para cambiarla (dura lo que dure la pestaña).
+export const CLAVE_DEBIL_KEY = "mgyj_clave_debil";
+function marcarClaveDebil(debil?: boolean) {
+  try {
+    if (debil) sessionStorage.setItem(CLAVE_DEBIL_KEY, "1");
+    else sessionStorage.removeItem(CLAVE_DEBIL_KEY);
+  } catch { /* almacenamiento no disponible */ }
+}
+
 export function UserProvider({ children }: { children: ReactNode }) {
   const [currentUser, setCurrentUser] = useState<User | null>(null);
   const [loading, setLoading] = useState(true);
@@ -119,8 +129,9 @@ export function UserProvider({ children }: { children: ReactNode }) {
 
   const login = async (email: string, password: string, remember = false): Promise<true | string | { challenge: string }> => {
     try {
-      const resp = await api.post<{ token: string; user: User; twoFactorRequired?: boolean; challenge?: string }>("/auth/login", { email, password });
+      const resp = await api.post<{ token: string; user: User; twoFactorRequired?: boolean; challenge?: string; passwordWeak?: boolean }>("/auth/login", { email, password });
       if (resp.twoFactorRequired && resp.challenge) return { challenge: resp.challenge };
+      marcarClaveDebil(resp.passwordWeak);
       const { token, user } = resp;
       setToken(token, undefined, remember);
       setCurrentUser(user);
@@ -133,7 +144,8 @@ export function UserProvider({ children }: { children: ReactNode }) {
 
   const loginSecondStep = async (challenge: string, code: string, remember = false): Promise<true | string> => {
     try {
-      const { token, user } = await api.post<{ token: string; user: User }>("/auth/login/2fa", { challenge, code });
+      const { token, user, passwordWeak } = await api.post<{ token: string; user: User; passwordWeak?: boolean }>("/auth/login/2fa", { challenge, code });
+      marcarClaveDebil(passwordWeak);
       setToken(token, undefined, remember);
       setCurrentUser(user);
       return true;

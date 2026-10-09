@@ -489,6 +489,12 @@ test("API de punta a punta", { skip: db.SKIP, timeout: 180000 }, async (t) => {
     const pid = ids["Audífonos Sony inalámbricos"];
 
     assert.strictEqual((await call("PUT", "/cart/items", { token: buyerTk, body: { productId: pid, quantity: 1 } })).status, 200);
+    // Datos de entrega basura: rechazados campo por campo.
+    const junk = await call("POST", "/payments/checkout", {
+      token: buyerTk, body: { address: "asdgrfg", city: "fgfvb", region: "x", phone: "123", paymentMethod: "online" },
+    });
+    assert.strictEqual(junk.status, 400);
+    assert.deepStrictEqual(Object.keys(junk.body.fields).sort(), ["address", "city", "phone"]);
     const co = await call("POST", "/payments/checkout", {
       token: buyerTk,
       body: { address: "Calle 10 # 5-20", city: "Medellín", region: "Antioquia", phone: "300 123 4567", paymentMethod: "online" },
@@ -648,5 +654,41 @@ test("API de punta a punta", { skip: db.SKIP, timeout: 180000 }, async (t) => {
     assert.strictEqual((await call("POST", "/auth/2fa/disable", { token: ok.body.token, body: { password: admin.password, code: en.body.recoveryCodes[1] } })).status, 200);
     const plain = await login(admin.email, admin.password, "10.11.0.1");
     assert.ok(plain.body.token);
+  });
+
+  await t.test("política de contraseñas: registro, cambio, historial y aviso al entrar", async () => {
+    const u = await mkUser("politica", "comprador", "Clave1234");
+    // Contraseña vieja que ya no cumple (9 caracteres): entra, pero con aviso.
+    const first = await login(u.email, "Clave1234", "10.12.0.1");
+    assert.strictEqual(first.status, 200);
+    assert.strictEqual(first.body.passwordWeak, true);
+    const tk = first.body.token;
+    const change = (currentPassword, newPassword, token = tk) =>
+      call("POST", "/auth/change-password", { token, body: { currentPassword, newPassword, confirmPassword: newPassword } });
+
+    const weak = await change("Clave1234", "colombia2024");
+    assert.strictEqual(weak.status, 400);
+    assert.match(weak.body.error, /común/);
+    assert.match((await change("Clave1234", "politica-segura-1")).body.error, /nombre|correo|usuario/);
+
+    assert.strictEqual((await change("Clave1234", "Barco.Azul.77")).status, 200);
+    const t2 = (await login(u.email, "Barco.Azul.77", "10.12.0.1")).body;
+    assert.strictEqual(t2.passwordWeak, false);
+    assert.strictEqual((await change("Barco.Azul.77", "Rio-Verde-2026", t2.token)).status, 200);
+    const t3 = (await login(u.email, "Rio-Verde-2026", "10.12.0.1")).body.token;
+    // No se puede volver a una de las últimas 3.
+    const reuse = await change("Rio-Verde-2026", "Barco.Azul.77", t3);
+    assert.strictEqual(reuse.status, 400);
+    assert.match(reuse.body.error, /últimas 3/);
+    const [[acc]] = await pool.query("SELECT acce_password_history h FROM accesses WHERE acce_user_id = ?", [u.id]);
+    assert.ok(!acc.h.includes("Barco"), "el historial guarda hashes, no texto");
+
+    // Registro con contraseña débil: error en el campo.
+    const reg = await call("POST", "/auth/register", { body: {
+      firstName: "Nuevo", lastName: "Cliente", email: `nuevo.${uniq}@test.local`, username: `nuevo_${uniq}`,
+      password: "12345678", confirmPassword: "12345678", rol: "comprador",
+    } });
+    assert.strictEqual(reg.status, 400);
+    assert.ok(reg.body.fields.password, JSON.stringify(reg.body));
   });
 });

@@ -12,6 +12,7 @@ const claimService = require("../services/claim.service");
 const webhookEvents = require("../services/webhookEvents.service");
 const emails = require("../services/emails.service");
 const stockService = require("../services/stock.service");
+const { validateDelivery } = require("../utils/entrega");
 
 // ============================================================
 // Flujo de pago (Wompi "Recibe pagos" — Web Checkout):
@@ -39,12 +40,14 @@ const createCheckout = asyncHandler(async (req, res) => {
     return res.status(503).json({ error: `Las llaves de Wompi no corresponden al ambiente "${wompi.ENV}" (WOMPI_ENV).` });
   }
 
-  const { address, city, paymentMethod } = req.body;
-  // Teléfono y departamento de entrega: el vendedor los necesita para enviar.
-  const phone = String(req.body.phone || "").trim().slice(0, 20) || null;
-  const region = String(req.body.region || "").trim().slice(0, 100) || null;
-  if (!address || !String(address).trim()) return res.status(400).json({ error: "Falta la dirección de entrega." });
-  if (!city || !String(city).trim()) return res.status(400).json({ error: "Falta la ciudad de entrega." });
+  const { paymentMethod } = req.body;
+  // Dirección, municipio (lista del DANE) y celular: el vendedor los
+  // necesita para enviar. Ver utils/entrega.js.
+  const delivery = validateDelivery(req.body);
+  if (delivery.fields) {
+    return res.status(400).json({ error: Object.values(delivery.fields).join(" "), fields: delivery.fields });
+  }
+  const { address, city, region, phone } = delivery.value;
   if (!["contraentrega", "online"].includes(paymentMethod)) {
     return res.status(400).json({ error: "Método de pago inválido." });
   }
@@ -99,8 +102,8 @@ const createCheckout = asyncHandler(async (req, res) => {
     total,
     amountInCents,
     paymentMethod: isCod ? "COD" : "ONLINE",
-    address: String(address).trim(),
-    city: String(city).trim(),
+    address: address,
+    city: city,
     phone,
     region,
     reference,

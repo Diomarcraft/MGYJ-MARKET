@@ -1,3 +1,4 @@
+const passwordPolicy = require("../utils/passwordPolicy");
 const { resolveCity } = require("../utils/colombia");
 
 function isEmail(v) {
@@ -50,8 +51,14 @@ function validateRegister(body) {
     errors.username = "Usa 4 a 50 caracteres: letras, números, punto, guion o guion bajo.";
   }
 
-  if (!body.password || String(body.password).length < 8) {
-    errors.password = "La contraseña debe tener al menos 8 caracteres.";
+  const passwordProblem = passwordPolicy.firstProblem(String(body.password || ""), {
+    email: body.email, username: body.username, firstName: body.firstName || body.nombre, lastName: body.lastName,
+    documentNumber: body.documentNumber,
+  });
+  if (!body.password) {
+    errors.password = "La contraseña es obligatoria.";
+  } else if (passwordProblem) {
+    errors.password = passwordProblem;
   } else if (body.confirmPassword !== body.password) {
     errors.confirmPassword = "Las contraseñas no coinciden.";
   }

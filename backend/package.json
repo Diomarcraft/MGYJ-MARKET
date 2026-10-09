@@ -10,13 +10,14 @@
     "dev": "nodemon src/server.js",
     "wallet:backfill": "node scripts/backfill-wallets.js",
     "wallet:encrypt-accounts": "node scripts/encrypt-payout-accounts.js",
-    "test": "node --test test/finance.test.js test/lote7.test.js test/search.test.js test/images.test.js",
+    "test": "node --test test/finance.test.js test/lote7.test.js test/search.test.js test/images.test.js test/passwordPolicy.test.js",
     "images:migrate": "node scripts/migrate-images-to-files.js",
     "test:db": "node --test --test-concurrency=1 test/integration.db.test.js test/e2e.http.test.js",
     "db:migrate": "node scripts/migrate.js",
     "images:optimize": "node scripts/optimize-images.js",
     "backup": "node scripts/backup.js",
-    "backup:restore": "node scripts/restore.js"
+    "backup:restore": "node scripts/restore.js",
+    "db:init-produccion": "node scripts/init-produccion.js"
   },
   "dependencies": {
     "bcryptjs": "^2.4.3",
