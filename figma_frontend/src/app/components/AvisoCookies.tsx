@@ -1,5 +1,6 @@
 import { Cookie } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
+import { ANALITICA_ACTIVA, aplicarConsentimientoAnalitica } from "../../lib/analitica";
 
 // Aviso de cookies. Hoy MGYJ MARKET solo guarda lo estrictamente
 // necesario (sesión, carrito, pago en curso) y NO usa analítica ni
@@ -7,7 +8,8 @@ import { useEffect, useRef, useState } from "react";
 // elección queda guardada; si algún día se agregan cookies opcionales,
 // consentimientoOpcional() dirá si se pueden activar.
 const KEY = "mgyj_cookie_consent";
-const VERSION = "2026-10-05";
+// Si se activa la analítica cambia la versión: se vuelve a preguntar a todos.
+const VERSION = ANALITICA_ACTIVA ? "2026-10-09-analitica" : "2026-10-05";
 const EVENT = "mgyj-cookie-preferences";
 
 type Eleccion = { opcionales: boolean; version: string; fecha: string };
@@ -32,6 +34,9 @@ export function abrirPreferenciasCookies() {
 
 export function AvisoCookies() {
   const [visible, setVisible] = useState(() => !leer());
+
+  // Al cargar la página se respeta la elección que ya estaba guardada.
+  useEffect(() => { aplicarConsentimientoAnalitica(consentimientoOpcional()); }, []);
   const primerBoton = useRef<HTMLButtonElement>(null);
 
   useEffect(() => {
@@ -50,6 +55,7 @@ export function AvisoCookies() {
     } catch {
       /* navegador sin almacenamiento: se vuelve a preguntar la próxima vez */
     }
+    aplicarConsentimientoAnalitica(opcionales);
     setVisible(false);
   };
 
@@ -71,7 +77,9 @@ export function AvisoCookies() {
           <p id="aviso-cookies-titulo" className="font-semibold text-foreground mb-1">Usamos solo lo necesario</p>
           <p id="aviso-cookies-texto" className="text-sm text-muted-foreground">
             Guardamos en tu navegador tu sesión, tu carrito y el pago en curso para que la tienda funcione.
-            No usamos cookies de publicidad ni de analítica. Al pagar, Wompi puede usar sus propias cookies.{" "}
+            {ANALITICA_ACTIVA
+              ? "Si aceptas, contamos visitas de forma anónima con Plausible (sin cookies ni datos personales); con \"Solo esenciales\" no lo hacemos. No usamos publicidad. Al pagar, Wompi puede usar sus propias cookies."
+              : "No usamos cookies de publicidad ni de analítica. Al pagar, Wompi puede usar sus propias cookies."}{" "}
             <a
               href="/cookies"
               target="_blank"

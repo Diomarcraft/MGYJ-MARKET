@@ -1,3 +1,4 @@
+import { ANALITICA_ACTIVA } from "../../lib/analitica";
 import { NEGOCIO, FECHA_DOCUMENTOS } from "./negocio";
 
 // ============================================================
@@ -246,12 +247,16 @@ export const DOCUMENTOS: DocumentoLegal[] = [
   {
     slug: "cookies",
     titulo: "Política de cookies y almacenamiento local",
-    resumen: "Qué guardamos en tu navegador y por qué. No usamos cookies de publicidad ni de analítica.",
+    resumen: ANALITICA_ACTIVA
+      ? "Qué guardamos en tu navegador y por qué. No usamos publicidad; las estadísticas de visitas son anónimas y solo si aceptas."
+      : "Qué guardamos en tu navegador y por qué. No usamos cookies de publicidad ni de analítica.",
     secciones: [
       {
         titulo: "1. Qué usamos",
         parrafos: [
-          "MGYJ MARKET no usa cookies de publicidad, de seguimiento ni herramientas de analítica (como Google Analytics o píxeles de redes sociales). No medimos tu navegación con terceros.",
+          ANALITICA_ACTIVA
+            ? "MGYJ MARKET no usa cookies de publicidad ni de seguimiento (como Google Analytics o píxeles de redes sociales). Si lo aceptas, contamos las visitas con Plausible, una herramienta que no usa cookies, no guarda tu dirección IP ni datos personales y no te sigue entre sitios: solo sabemos cuántas personas ven cada página."
+            : "MGYJ MARKET no usa cookies de publicidad, de seguimiento ni herramientas de analítica (como Google Analytics o píxeles de redes sociales). No medimos tu navegación con terceros.",
           "Para funcionar, guardamos en el almacenamiento local de tu navegador (localStorage) solo lo estrictamente necesario:",
         ],
         lista: [
@@ -259,18 +264,22 @@ export const DOCUMENTOS: DocumentoLegal[] = [
           "mgyjmarket_cart — el carrito de compras: los productos que agregaste, para no perderlos al recargar. Necesaria.",
           "mgyjmarket_pending_order — el número del pedido que estás pagando en Wompi, para mostrarte el resultado al volver. Se borra al terminar. Necesaria.",
           "mgyj_cookie_consent — tu elección sobre este aviso. Necesaria.",
+          ...(ANALITICA_ACTIVA ? ["plausible_ignore — solo si eliges \"Solo esenciales\": le indica a Plausible que no cuente tus visitas. Necesaria para respetar tu elección."] : []),
         ],
       },
       {
         titulo: "2. Terceros",
         parrafos: [
           "Cuando pagas en línea, la página de pago de Wompi (checkout.wompi.co) puede usar sus propias cookies para procesar el pago y prevenir fraudes. Esas cookies las controla Wompi según su propia política de privacidad.",
+          ...(ANALITICA_ACTIVA ? ["Estadísticas: Plausible Insights OÜ (plausible.io, servidores en la Unión Europea) recibe la página visitada, el sitio de origen, el país y el tipo de dispositivo, sin datos que te identifiquen."] : []),
         ],
       },
       {
         titulo: "3. Tu elección",
         parrafos: [
-          "En el aviso de cookies puedes aceptar o quedarte solo con lo esencial. Como hoy no usamos cookies opcionales, ambas opciones funcionan igual; si en el futuro agregamos alguna (por ejemplo, analítica), solo se activará si la aceptas, y actualizaremos esta política.",
+          ANALITICA_ACTIVA
+            ? "En el aviso de cookies puedes aceptar (se cuentan tus visitas de forma anónima) o quedarte solo con lo esencial (no se cuentan). La tienda funciona igual en ambos casos."
+            : "En el aviso de cookies puedes aceptar o quedarte solo con lo esencial. Como hoy no usamos cookies opcionales, ambas opciones funcionan igual; si en el futuro agregamos alguna (por ejemplo, analítica), solo se activará si la aceptas, y actualizaremos esta política.",
           "Puedes cambiar tu elección cuando quieras desde \"Preferencias de cookies\" en el pie de página, o borrar los datos del sitio desde tu navegador (esto cerrará tu sesión).",
           `Última actualización: ${FECHA_DOCUMENTOS}.`,
         ],
