@@ -932,4 +932,52 @@ test("API de punta a punta", { skip: db.SKIP, timeout: 180000 }, async (t) => {
     assert.strictEqual(tarde.status, 409);
     assert.match(tarde.body.error, /ya envió/);
   });
+
+  await t.test("cupones: descuento en línea, límites de uso y liberación si el pago falla", async () => {
+    const payments = require("../src/services/payment.service");
+    const { afterPaid } = require("../src/controllers/payment.controller");
+    const admin = await mkUser("cuponero", "admin", "Clave.Cuponero.2026");
+    const atk = (await login(admin.email, admin.password, "10.18.0.1")).body.token;
+    const btk = (await login(buyer.email, buyer.password, "10.18.0.2")).body.token;
+    const v = await mkUser("cupvende", "vendedor", "ClaveCupVende1");
+    const pid = await productModel.create({ sellerId: v.id, categoryId: catId("HOGAR"), name: "Silla plegable", description: "x", price: 100000, stock: 10, images: [], specifications: [] });
+
+    assert.strictEqual((await call("POST", "/admin/coupons", { token: atk, body: { code: "x", type: "PERCENT", value: 10 } })).status, 400);
+    assert.strictEqual((await call("POST", "/admin/coupons", { token: atk, body: { code: "LANZA20", type: "PERCENT", value: 20, maxDiscount: 15000, minSubtotal: 50000, maxUses: 2 } })).status, 201);
+    assert.strictEqual((await call("POST", "/admin/coupons", { token: atk, body: { code: "lanza20", type: "FIXED", value: 5000 } })).status, 409);
+
+    for (const it of (await call("GET", "/cart", { token: btk })).body.items || []) await call("DELETE", `/cart/items/${it.id}`, { token: btk });
+    await call("PUT", "/cart/items", { token: btk, body: { productId: pid, quantity: 1 } });
+    const prev = await call("POST", "/payments/coupon", { token: btk, body: { code: " lanza20 " } });
+    assert.strictEqual(prev.status, 200);
+    assert.strictEqual(prev.body.discount, 15000, "20% de 100.000 con tope de 15.000");
+    assert.match((await call("POST", "/payments/coupon", { token: btk, body: { code: "NOEXISTE" } })).body.error, /no existe/);
+
+    const body = { address: "Calle 10 # 5-20", departmentCode: "11", cityCode: "11001", phone: "3001234567", couponCode: "LANZA20" };
+    assert.strictEqual((await call("POST", "/payments/checkout", { token: btk, body: { ...body, paymentMethod: "contraentrega" } })).status, 400);
+    const co = await call("POST", "/payments/checkout", { token: btk, body: { ...body, paymentMethod: "online" } });
+    assert.strictEqual(co.status, 201, JSON.stringify(co.body));
+    assert.strictEqual(co.body.discount, 15000);
+    assert.strictEqual(co.body.amountInCents, (100000 + co.body.shipping - 15000) * 100);
+    // Ya lo tiene apartado: no puede usarlo otra vez (1 por persona).
+    assert.match((await call("POST", "/payments/coupon", { token: btk, body: { code: "LANZA20" } })).body.error, /Ya usaste/);
+
+    // Pago rechazado: el cupón queda libre de nuevo.
+    await payments.processWompiTransaction({ id: `tx-${co.body.reference}`, reference: co.body.reference, status: "DECLINED", amount_in_cents: co.body.amountInCents, currency: "COP" }, "WEBHOOK");
+    assert.strictEqual((await call("POST", "/payments/coupon", { token: btk, body: { code: "LANZA20" } })).status, 200);
+
+    // Pago aprobado: el vendedor recibe la venta completa (el descuento lo asume la plataforma).
+    const co2 = await call("POST", "/payments/checkout", { token: btk, body: { ...body, paymentMethod: "online" } });
+    await afterPaid(await payments.processWompiTransaction({ id: `tx-${co2.body.reference}`, reference: co2.body.reference, status: "APPROVED", amount_in_cents: co2.body.amountInCents, currency: "COP", payment_method_type: "CARD" }, "WEBHOOK"));
+    const [[sale]] = await pool.query("SELECT sale_gross_amount g FROM seller_sales WHERE sale_order_id = ? AND sale_kind = 'ITEM'", [co2.body.orderId]);
+    assert.strictEqual(Number(sale.g), 100000);
+    const [[st]] = await pool.query("SELECT ord_status s FROM orders WHERE ord_id = ?", [co2.body.orderId]);
+    assert.strictEqual(st.s, "PAID", "el monto con descuento cuadra con Wompi");
+    const list = (await call("GET", "/admin/coupons", { token: atk })).body.coupons.find((c) => c.code === "LANZA20");
+    assert.strictEqual(list.used, 1);
+    assert.strictEqual(list.discounted, 15000);
+    assert.strictEqual((await call("PATCH", `/admin/coupons/${list.id}`, { token: atk, body: { active: false } })).status, 200);
+    await call("PUT", "/cart/items", { token: btk, body: { productId: pid, quantity: 1 } });
+    assert.match((await call("POST", "/payments/coupon", { token: btk, body: { code: "LANZA20" } })).body.error, /activo/);
+  });
 });

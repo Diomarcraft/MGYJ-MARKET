@@ -169,7 +169,7 @@ export function Carrito({ onNavigate }: CarritoProps) {
                   </div>
                   <div className="flex justify-between text-sm">
                     <span className="text-muted-foreground">Envío</span>
-                    <span>{shipping == null ? "…" : shipping === 0 ? "Gratis" : `${shipping.toLocaleString("es-CO")} COP`}</span>
+                    <span>{shipping == null ? "…" : shipping === 0 ? "Gratis" : `$${shipping.toLocaleString("es-CO")} COP`}</span>
                   </div>
                   <div className="border-t border-border pt-3 flex justify-between font-semibold">
                     <span>Total</span>

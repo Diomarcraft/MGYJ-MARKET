@@ -124,7 +124,24 @@ export function Checkout({ onNavigate }: CheckoutProps) {
     return () => { cancel = true; };
   }, [deliveryCity, items.length]);
   const shipping = cotizacion?.total ?? paymentConfig?.shipping ?? 0;
-  const grandTotal = total + shipping;
+  // Cupón (solo pagos en línea; lo valida y lo aplica el servidor).
+  const [cuponTexto, setCuponTexto] = useState("");
+  const [cupon, setCupon] = useState<{ code: string; discount: number; label: string } | null>(null);
+  const [cuponError, setCuponError] = useState<string | null>(null);
+  const [cuponBusy, setCuponBusy] = useState(false);
+  const aplicarCupon = async () => {
+    setCuponBusy(true);
+    setCuponError(null);
+    try {
+      setCupon(await api.post<{ code: string; discount: number; label: string }>("/payments/coupon", { code: cuponTexto }));
+    } catch (err) {
+      setCupon(null);
+      setCuponError(err instanceof ApiError ? err.message : "No se pudo validar el cupón.");
+    }
+    setCuponBusy(false);
+  };
+  const descuento = cupon && paymentMethod === "online" ? cupon.discount : 0;
+  const grandTotal = total + shipping - descuento;
   // Contraentrega: por Wompi solo pasa el envío; si es gratis, no hay cobro posible.
   const codDisponible = shipping > 0;
   useEffect(() => { if (!codDisponible && paymentMethod === "contraentrega") setPaymentMethod("online"); }, [codDisponible, paymentMethod]);
@@ -133,7 +150,7 @@ export function Checkout({ onNavigate }: CheckoutProps) {
       {cotizacion.bySeller.map((b) => (
         <li key={b.sellerId} className="flex justify-between gap-2">
           <span className="truncate">{b.sellerName} · {b.rule === "FREE" ? "envío gratis" : b.rule === "LOCAL" ? "en tu ciudad" : "nacional"}</span>
-          <span>{b.amount ? `${b.amount.toLocaleString("es-CO")}` : "Gratis"}</span>
+          <span>{b.amount ? `$${b.amount.toLocaleString("es-CO")}` : "Gratis"}</span>
         </li>
       ))}
     </ul>
@@ -223,6 +240,7 @@ export function Checkout({ onNavigate }: CheckoutProps) {
         cityCode: deliveryCity,
         phone: deliveryPhone.trim(),
         paymentMethod,
+        couponCode: paymentMethod === "online" && cupon ? cupon.code : undefined,
       });
 
       const pending: PendingOrder = { orderId: resp.orderId, sellers, address, city };
@@ -382,7 +400,7 @@ export function Checkout({ onNavigate }: CheckoutProps) {
                   </div>
                   <div className="flex justify-between text-sm text-muted-foreground">
                     <span>Envío{!deliveryCity && " (estimado)"}</span>
-                    <span>{cotizacion || paymentConfig ? (shipping ? `${shipping.toLocaleString("es-CO")} COP` : "Gratis") : "…"}</span>
+                    <span>{cotizacion || paymentConfig ? (shipping ? `$${shipping.toLocaleString("es-CO")} COP` : "Gratis") : "…"}</span>
                   </div>
                   {detalleEnvio}
                   <div className="flex justify-between font-semibold pt-1.5 border-t border-border">
@@ -545,15 +563,49 @@ export function Checkout({ onNavigate }: CheckoutProps) {
                 </div>
                 <div className="flex justify-between text-sm text-muted-foreground">
                   <span>Envío</span>
-                  <span>{shipping ? `${shipping.toLocaleString("es-CO")} COP` : "Gratis"}</span>
+                  <span>{shipping ? `$${shipping.toLocaleString("es-CO")} COP` : "Gratis"}</span>
                 </div>
                 {detalleEnvio}
+                {descuento > 0 && (
+                  <div className="flex justify-between text-sm text-green-700">
+                    <span>Cupón {cupon?.code}</span>
+                    <span>−${descuento.toLocaleString("es-CO")} COP</span>
+                  </div>
+                )}
                 <div className="flex justify-between font-semibold pt-1.5 border-t border-border">
                   <span>{paymentMethod === "contraentrega" ? "Pagas ahora" : "Total"}</span>
                   <span className="text-[#1a2e5a]">
                     ${(paymentMethod === "contraentrega" ? shipping : grandTotal).toLocaleString("es-CO")} COP
                   </span>
                 </div>
+              </div>
+
+              <div className="bg-white rounded-2xl border border-border shadow-sm p-4">
+                <label htmlFor="cupon" className="block text-sm font-medium text-foreground mb-1.5">¿Tienes un cupón?</label>
+                <div className="flex gap-2">
+                  <input
+                    id="cupon"
+                    value={cuponTexto}
+                    onChange={(e) => { setCuponTexto(e.target.value.toUpperCase()); setCuponError(null); }}
+                    maxLength={30}
+                    placeholder="Ej.: LANZAMIENTO"
+                    autoComplete="off"
+                    disabled={paymentMethod !== "online"}
+                    aria-invalid={!!cuponError}
+                    aria-describedby="cupon-ayuda"
+                    className="flex-1 px-3 py-2.5 text-sm bg-input-background rounded-lg border border-border uppercase disabled:opacity-50"
+                  />
+                  {cupon ? (
+                    <button type="button" onClick={() => { setCupon(null); setCuponTexto(""); }} className="px-4 py-2 text-sm rounded-lg border border-border hover:bg-muted">Quitar</button>
+                  ) : (
+                    <button type="button" onClick={aplicarCupon} disabled={cuponBusy || cuponTexto.trim().length < 3 || paymentMethod !== "online"} className="px-4 py-2 text-sm rounded-lg bg-[#1a2e5a] text-white disabled:opacity-50">
+                      {cuponBusy ? "…" : "Aplicar"}
+                    </button>
+                  )}
+                </div>
+                <p id="cupon-ayuda" className={`text-xs mt-1 ${cuponError ? "text-red-700" : cupon ? "text-green-700" : "text-muted-foreground"}`} role={cuponError ? "alert" : undefined}>
+                  {cuponError ?? (cupon ? `Cupón aplicado: ${cupon.label}.` : paymentMethod === "online" ? "Los cupones aplican a pagos en línea." : "Los cupones no aplican a contraentrega.")}
+                </p>
               </div>
 
               {paymentError && (

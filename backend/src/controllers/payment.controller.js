@@ -14,6 +14,7 @@ const emails = require("../services/emails.service");
 const stockService = require("../services/stock.service");
 const { validateDelivery } = require("../utils/entrega");
 const shippingService = require("../services/shipping.service");
+const couponService = require("../services/coupon.service");
 
 // ============================================================
 // Flujo de pago (Wompi "Recibe pagos" — Web Checkout):
@@ -97,8 +98,17 @@ const createCheckout = asyncHandler(async (req, res) => {
   // Envío de cada vendedor según su tarifa y el municipio del comprador.
   const shippingQuote = await shippingService.quote(items, cityCode);
   const shipping = shippingQuote.total;
-  const total = subtotal + shipping;
   const isCod = paymentMethod === "contraentrega";
+  // Cupón (lo asume la plataforma; solo pagos en línea).
+  let coupon = null;
+  const couponCode = String(req.body.couponCode || "").trim();
+  if (couponCode) {
+    if (isCod) return res.status(400).json({ error: "Los cupones aplican solo a pagos en línea.", fields: { couponCode: "Solo en línea." } });
+    const ev = await couponService.evaluate(couponCode, req.userId, subtotal);
+    coupon = { id: ev.coupon.cpn_id, code: ev.coupon.cpn_code, discount: ev.discount };
+  }
+  const discount = coupon ? coupon.discount : 0;
+  const total = subtotal + shipping - discount;
   // En contraentrega solo el envío pasa por Wompi; con envío gratis no hay
   // nada que cobrar en línea y Wompi no acepta pagos de $0.
   if (isCod && shipping === 0) {
@@ -122,6 +132,8 @@ const createCheckout = asyncHandler(async (req, res) => {
     region,
     reference,
     shippingBySeller: shippingQuote.bySeller,
+    discount,
+    coupon: coupon && { ...coupon, userId: req.userId, subtotal },
   });
 
   const signature = wompi.buildIntegritySignature({ reference, amountInCents, currency: "COP" });
@@ -135,6 +147,7 @@ const createCheckout = asyncHandler(async (req, res) => {
     signature,
     subtotal,
     shipping,
+    discount,
     total,
     isCod,
     environment: wompi.ENV,
@@ -402,7 +415,7 @@ const shippingQuote = asyncHandler(async (req, res) => {
 const cancelOrder = asyncHandler(async (req, res) => {
   const cancelService = require("../services/cancel.service");
   const { order, refund, sellerIds } = await cancelService.cancelByBuyer(req.params.id, req.userId, req.body?.reason);
-  const money = refund ? ` Te devolvemos ${refund.toLocaleString("es-CO")} COP en hasta 5 días hábiles.` : "";
+  const money = refund ? ` Te devolvemos $${refund.toLocaleString("es-CO")} COP en hasta 5 días hábiles.` : "";
   await notificationModel.create({ userId: req.userId, title: "Pedido cancelado", content: `Cancelaste el pedido #${order.ord_id}.${money}` });
   const buyer = await userModel.findById(req.userId);
   if (buyer) await emails.orderCancelledBuyer({ to: buyer.email, name: buyer.first_name, orderId: order.ord_id, refund });
@@ -412,6 +425,15 @@ const cancelOrder = asyncHandler(async (req, res) => {
     if (seller) await emails.orderCancelledSeller({ to: seller.email, name: seller.first_name, orderId: order.ord_id });
   }
   res.json({ ok: true, refund });
+});
+
+// POST /coupon { code } — vista previa del descuento sobre el carrito actual.
+const previewCoupon = asyncHandler(async (req, res) => {
+  const cartItems = await cartModel.getItems(req.userId);
+  const subtotal = cartItems.filter((it) => it.available).reduce((sum, it) => sum + Math.round(it.price) * Number(it.quantity), 0);
+  if (!subtotal) return res.status(400).json({ error: "Tu carrito está vacío." });
+  const ev = await couponService.evaluate(req.body?.code, req.userId, subtotal);
+  res.json({ code: ev.coupon.cpn_code, discount: ev.discount, label: ev.label });
 });
 
 const config = asyncHandler(async (req, res) => {
@@ -438,6 +460,7 @@ async function emailPurchase(order, isCod) {
     await emails.purchaseConfirmed({
       to: buyer.email, name: buyer.first_name, orderId: order.ord_id, items: list,
       subtotal: Number(order.ord_subtotal), shipping: Number(order.ord_shipping), total: Number(order.ord_total), isCod,
+      discount: Number(order.ord_discount || 0),
     });
   }
   const buyerName = buyer ? userModel.rowToUser(buyer).nombre : "Un comprador";
@@ -471,7 +494,7 @@ async function notifySellers(order, buyerId, credited) {
     const productsTxt = list.length === 1 ? `${list[0].quantity} × ${list[0].product_name}` : `${list.length} productos`;
     const mine = credited.filter((c) => String(c.sellerId) === String(sellerId));
     const shippingCredit = mine.filter((c) => c.shipping).reduce((s, c) => s + c.net, 0);
-    const shippingTxt = shippingCredit ? ` El envío (${shippingCredit.toLocaleString("es-CO")} COP) se abona a tu billetera sin comisión.` : "";
+    const shippingTxt = shippingCredit ? ` El envío ($${shippingCredit.toLocaleString("es-CO")} COP) se abona a tu billetera sin comisión.` : "";
     if (mine[0]?.bucket === "COD") {
       const codItems = mine.filter((c) => !c.shipping);
       const gross = codItems.reduce((s, c) => s + c.gross, 0);
@@ -498,4 +521,4 @@ async function notifySellers(order, buyerId, credited) {
   }
 }
 
-module.exports = { cancelOrder, shippingQuote, rateSeller, openClaim, cancelClaim, afterPaid, createCheckout, confirmOrder, getOrderStatus, webhook, getOrder, listMyOrders, confirmDelivery, notifyDelivery, config };
+module.exports = { previewCoupon, cancelOrder, shippingQuote, rateSeller, openClaim, cancelClaim, afterPaid, createCheckout, confirmOrder, getOrderStatus, webhook, getOrder, listMyOrders, confirmDelivery, notifyDelivery, config };

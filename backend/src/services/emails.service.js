@@ -71,7 +71,7 @@ async function send(to, subject, content) {
 const link = (path) => (siteUrl() ? siteUrl() + path : null);
 
 // ── Comprador: compra confirmada ─────────────────────────────
-function purchaseConfirmed({ to, name, orderId, items, subtotal, shipping, total, isCod }) {
+function purchaseConfirmed({ to, name, orderId, items, subtotal, shipping, total, isCod, discount = 0 }) {
   const url = link("/mis-compras");
   return send(to, `Compra confirmada · Pedido #${orderId}`, layout({
     greeting: `Hola${name ? " " + name : ""}:`,
@@ -82,6 +82,7 @@ function purchaseConfirmed({ to, name, orderId, items, subtotal, shipping, total
       { table: [
         ...items.map((it) => [`${it.quantity} × ${it.name}`, cop(it.quantity * it.unitPrice)]),
         ["Envío", cop(shipping)],
+        ...(discount ? [["Cupón de descuento", "−" + cop(discount)]] : []),
         [isCod ? "Pagas al recibir" : "Total pagado", cop(isCod ? subtotal : total)],
       ] },
       "Te avisaremos cuando el vendedor envíe tu pedido. Si tienes un problema, puedes abrir un reclamo desde \"Mis compras\" antes de confirmar la entrega.",

@@ -41,6 +41,7 @@ async function cancelByBuyer(orderId, buyerId, reason) {
 
     await reverseOrder(conn, o, `Pedido #${o.ord_id} cancelado por el comprador antes del envío — se anula la venta`);
     await stock.restoreOrder(conn, o);
+    await require("./coupon.service").releaseForOrder(conn, orderId);
     await conn.query(
       `UPDATE orders SET ord_status = 'CANCELLED', ord_cancelled_at = NOW(6), ord_cancel_reason = ? WHERE ord_id = ?`,
       [cleanReason, orderId]

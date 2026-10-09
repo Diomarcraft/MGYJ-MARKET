@@ -168,7 +168,7 @@ async function creditShipping(conn, order, payment) {
     await applyMovement(conn, wallet, {
       type: "SALE_CREDIT",
       idempotencyKey: `SHIPPING_CREDIT:${result.insertId}`,
-      description: `Envío pedido #${order.ord_id}: ${amount} (sin comisión)`,
+      description: `Envío pedido #${order.ord_id}: $${amount} (sin comisión)`,
       deltas: { [bucket]: amount },
       totals: { salesGross: amount, commission: 0, net: amount },
       saleId: result.insertId,
@@ -308,6 +308,7 @@ async function processWompiTransaction(tx, source) {
       } else if (!FINAL_PAID.includes(prev) && prev !== "CANCELLED") {
         next = isCod ? "COD_PENDING" : "PAID";
         transitionedToPaid = true;
+        await require("./coupon.service").markUsed(conn, order.ord_id);
         // Si la reserva ya se había devuelto (orden vencida o intento
         // rechazado antes), se vuelven a descontar las unidades.
         stockShortages = await stock.reReserveForLatePayment(conn, order);
@@ -337,9 +338,11 @@ async function processWompiTransaction(tx, source) {
       }
     }
 
-    // Pago rechazado, anulado o vencido: las unidades vuelven al stock.
+    // Pago rechazado, anulado o vencido: las unidades vuelven al stock
+    // y el cupón (si lo había) queda libre.
     if (next !== prev && ["DECLINED", "CANCELLED"].includes(next)) {
       await stock.restoreOrder(conn, order);
+      await require("./coupon.service").releaseForOrder(conn, order.ord_id);
     }
 
     if (next !== prev && !transitionedToPaid) {

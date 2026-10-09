@@ -1,17 +1,17 @@
 const pool = require("../config/database");
 const stock = require("../services/stock.service");
 
-async function createOrderTx({ buyerId, items, subtotal, shipping, total, amountInCents, paymentMethod, address, city, phone = null, region = null, reference, status = "PENDING", shippingBySeller = [] }) {
+async function createOrderTx({ buyerId, items, subtotal, shipping, total, amountInCents, paymentMethod, address, city, phone = null, region = null, reference, status = "PENDING", shippingBySeller = [], discount = 0, coupon = null }) {
   const conn = await pool.getConnection();
   try {
     await conn.beginTransaction();
 
     const [result] = await conn.query(
       `INSERT INTO orders
-        (ord_buyer_id, ord_status, ord_subtotal, ord_shipping, ord_total, ord_amount_in_cents,
+        (ord_buyer_id, ord_status, ord_subtotal, ord_shipping, ord_discount, ord_total, ord_amount_in_cents,
          ord_stock_reserved, ord_payment_method, ord_address, ord_city, ord_phone, ord_region, ord_wompi_reference)
-       VALUES (?, ?, ?, ?, ?, ?, 1, ?, ?, ?, ?, ?, ?)`,
-      [buyerId, status, subtotal, shipping, total, amountInCents, paymentMethod, address, city, phone, region, reference]
+       VALUES (?, ?, ?, ?, ?, ?, ?, 1, ?, ?, ?, ?, ?, ?)`,
+      [buyerId, status, subtotal, shipping, discount, total, amountInCents, paymentMethod, address, city, phone, region, reference]
     );
     const orderId = result.insertId;
 
@@ -25,6 +25,15 @@ async function createOrderTx({ buyerId, items, subtotal, shipping, total, amount
          VALUES (?, ?, ?, ?, ?, ?, ?)`,
         [orderId, it.id, it.variantId || null, it.variantLabel || null, it.sellerId || null, it.quantity, it.price]
       );
+    }
+
+    // Cupón: se vuelve a validar con el cupón bloqueado (dos pagos a la
+    // vez no pueden pasarse del límite de usos) y se aparta este uso.
+    if (coupon) {
+      const couponService = require("../services/coupon.service");
+      const ev = await couponService.evaluate(coupon.code, coupon.userId, coupon.subtotal, { conn, lock: true });
+      if (ev.discount !== coupon.discount) throw new couponService.CouponError("El cupón cambió. Vuelve a intentarlo.", 409);
+      await couponService.reserve(conn, { couponId: coupon.id, userId: coupon.userId, orderId, amount: coupon.discount });
     }
 
     // Envío que cobra cada vendedor (se le paga a él al liquidar).
@@ -53,6 +62,7 @@ function rowToOrder(row) {
     subtotal: Number(row.ord_subtotal),
     shipping: Number(row.ord_shipping),
     total: Number(row.ord_total),
+    discount: Number(row.ord_discount || 0),
     paymentMethod: row.ord_payment_method,
     address: row.ord_address,
     city: row.ord_city,

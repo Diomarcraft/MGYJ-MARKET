@@ -20,6 +20,7 @@ interface Order {
   sellers: { id: number; name: string; rated: boolean; score: number | null }[];
   shipments?: { sellerId: string; carrier: string; trackingNumber: string; note: string; shippedAt: string }[];
   cancelledAt?: string | null;
+  discount?: number;
   refund?: { amount: number; status: "PENDING" | "DONE"; reference: string | null } | null;
   claim: {
     id: number;
@@ -285,7 +286,7 @@ export function MisCompras({ onNavigate }: MisComprasProps) {
                   <div className="flex items-center justify-between gap-3 pt-3 border-t border-border">
                     <p className="text-sm">
                       Total <strong>{cop(o.total)}</strong>
-                      <span className="text-muted-foreground"> (envío {cop(o.shipping)})</span>
+                      <span className="text-muted-foreground"> (envío {cop(o.shipping)}{o.discount ? <>, cupón −{cop(o.discount)}</> : null})</span>
                     </p>
                     {o.deliveredAt ? (
                       <span className="text-xs text-muted-foreground">

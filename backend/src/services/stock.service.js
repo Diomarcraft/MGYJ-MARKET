@@ -168,6 +168,7 @@ async function expireStaleReservations({ processTransaction } = {}) {
       if (order && order.ord_status === "PENDING") {
         await restoreOrder(conn, order);
         await conn.query(`UPDATE orders SET ord_status = 'EXPIRED' WHERE ord_id = ?`, [order.ord_id]);
+        await require("./coupon.service").releaseForOrder(conn, order.ord_id);
         expired += 1;
       }
       await conn.commit();
@@ -206,6 +207,7 @@ async function releaseUnpaidOrdersOfBuyer(buyerId) {
       if (order && order.ord_status === "PENDING" && paid.length === 0) {
         await restoreOrder(conn, order);
         await conn.query(`UPDATE orders SET ord_status = 'EXPIRED' WHERE ord_id = ?`, [order.ord_id]);
+        await require("./coupon.service").releaseForOrder(conn, order.ord_id);
         released += 1;
       }
       await conn.commit();

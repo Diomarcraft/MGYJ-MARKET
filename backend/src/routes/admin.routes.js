@@ -20,6 +20,15 @@ router.patch("/claims/:id", ctrl.resolveClaim);
 router.get("/reviews", ctrl.listReviews);
 router.delete("/reviews/:id", ctrl.deleteReview);
 
+// Cupones de descuento (coupon.service.js).
+const couponService = require("../services/coupon.service");
+router.get("/coupons", asyncHandler(async (req, res) => res.json({ coupons: await couponService.list() })));
+router.post("/coupons", asyncHandler(async (req, res) => res.status(201).json({ id: await couponService.create(req.body || {}, req.userId) })));
+router.patch("/coupons/:id(\\d+)", asyncHandler(async (req, res) => {
+  await couponService.setActive(req.params.id, !!req.body?.active);
+  res.json({ ok: true });
+}));
+
 // Devoluciones de pedidos cancelados por el comprador (cancel.service.js).
 router.get("/refunds", asyncHandler(async (req, res) => {
   res.json({ refunds: await require("../services/cancel.service").listRefunds(req.query.status || "PENDING") });
