@@ -1011,4 +1011,22 @@ test("API de punta a punta", { skip: db.SKIP, timeout: 180000 }, async (t) => {
     const btk = (await login(buyer.email, buyer.password, "10.19.0.2")).body.token;
     assert.strictEqual((await call("GET", "/admin/audit", { token: btk })).status, 403);
   });
+
+  await t.test("WhatsApp: solo con consentimiento y celular válido", async () => {
+    const u = await mkUser("whatsapero", "vendedor", "ClaveWhats123");
+    const tk = (await login(u.email, u.password, "10.20.0.1")).body.token;
+    const st = await call("GET", "/auth/whatsapp", { token: tk });
+    assert.strictEqual(st.body.activo, false);
+    assert.strictEqual(st.body.disponible, false, "sin llaves de Meta queda apagado");
+    // Sin celular en el perfil no se puede activar.
+    assert.strictEqual((await call("PUT", "/auth/whatsapp", { token: tk, body: { activo: true } })).status, 400);
+    await pool.query("UPDATE users SET user_phone_number = ? WHERE user_id = ?", ["300 765 4321", u.id]);
+    const tk2 = (await login(u.email, u.password, "10.20.0.1")).body.token;
+    assert.strictEqual((await call("PUT", "/auth/whatsapp", { token: tk2, body: { activo: true } })).body.activo, true);
+    const [[row]] = await pool.query("SELECT user_whatsapp_opt_in o, user_whatsapp_opt_in_at f FROM users WHERE user_id = ?", [u.id]);
+    assert.strictEqual(Number(row.o), 1);
+    assert.ok(row.f, "se guarda cuándo dio el consentimiento");
+    assert.strictEqual((await call("GET", "/auth/me", { token: tk2 })).body.user.whatsappAvisos, true);
+    assert.strictEqual((await call("PUT", "/auth/whatsapp", { token: tk2, body: { activo: false } })).body.activo, false);
+  });
 });

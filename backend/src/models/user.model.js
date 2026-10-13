@@ -24,6 +24,7 @@ const BASE_SELECT = `
     u.user_company_name  AS company_name,
     u.user_company_rut   AS company_rut,
     u.user_is_active     AS is_active,
+    u.user_whatsapp_opt_in AS whatsapp_opt_in,
     u.user_created_at    AS created_at,
     (
       SELECT r.role_code FROM users_roles ur
@@ -72,6 +73,7 @@ function rowToUser(row) {
     cityCode: row.city_code || "",
     address: row.address || "",
     username: row.username || "",
+    whatsappAvisos: !!Number(row.whatsapp_opt_in || 0),
     rol: roleCodeToApp(row.role_code),
     profileImage: row.avatar_url || null,
     isCompany,

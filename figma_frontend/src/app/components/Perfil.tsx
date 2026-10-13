@@ -6,6 +6,7 @@ import { api, ApiError } from "../../lib/api";
 import { useColombia } from "../data/colombia";
 import { optimizarImagen } from "../../lib/imagenes";
 import { DosPasos } from "./DosPasos";
+import { AvisosWhatsapp } from "./AvisosWhatsapp";
 import { BarraPagina } from "./BarraPagina";
 import { RequisitosContrasena, cumpleRequisitos } from "./RequisitosContrasena";
 
@@ -631,6 +632,8 @@ export function Perfil({ onNavigate, userRole }: PerfilProps) {
           </motion.button>
           )}
         </motion.div>
+
+        <AvisosWhatsapp />
 
         <DosPasos destacado={userRole === "admin"} />
 

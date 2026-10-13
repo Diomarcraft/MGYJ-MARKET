@@ -18,6 +18,21 @@ router.post("/verify-password", limits.passwordChangeLimiter, requireAuth, ctrl.
 router.post("/change-password", limits.passwordChangeLimiter, requireAuth, ctrl.changePassword);
 router.post("/delete-account", requireAuth, ctrl.deleteAccount);
 
+// Avisos por WhatsApp (whatsapp.service.js): estado y activar/desactivar.
+const { asyncHandler } = require("../middlewares/error.middleware");
+const whatsapp = require("../services/whatsapp.service");
+router.get("/whatsapp", requireAuth, (req, res) => {
+  res.json({ disponible: whatsapp.isConfigured(), activo: !!Number(req.userRow.whatsapp_opt_in || 0), celularValido: !!whatsapp.numeroWhatsapp(req.userRow.phone) });
+});
+router.put("/whatsapp", requireAuth, asyncHandler(async (req, res) => {
+  const activo = req.body?.activo === true;
+  if (activo && !whatsapp.numeroWhatsapp(req.userRow.phone)) {
+    return res.status(400).json({ error: "Para recibir avisos por WhatsApp, pon en tu perfil un celular colombiano (3XX XXX XXXX)." });
+  }
+  await whatsapp.setOptIn(req.userId, activo);
+  res.json({ activo });
+}));
+
 // Verificación en dos pasos (app de autenticación).
 router.get("/2fa", requireAuth, twoFactor.status);
 router.post("/2fa/setup", limits.passwordChangeLimiter, requireAuth, twoFactor.setup);

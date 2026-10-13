@@ -249,6 +249,17 @@ todos; solo se cuentan las visitas de quien pulse "Aceptar".
 - **Retiros** (con `PAYOUT_MODE=manual`): transfiere y márcalos como pagados.
 - **Cupones** (panel admin → Cupones): el descuento lo asume la plataforma, no el vendedor.
 
+## 6e. Avisos por WhatsApp (opcional)
+
+1. 👤 En <https://developers.facebook.com> crea una app de tipo **Business** y agrega el producto **WhatsApp**.
+2. Registra el número de la tienda (no puede estar usándose en la app normal de WhatsApp) y verifica tu negocio en Meta.
+3. En **WhatsApp → Message templates** crea una plantilla de categoría *Utility*, idioma *Spanish (COL)*, nombre
+   `aviso_mgyj` y cuerpo `MGYJ MARKET: {{1}}`. Espera a que Meta la apruebe.
+4. En `backend/.env`: `WHATSAPP_TOKEN` (token permanente de un usuario del sistema), `WHATSAPP_PHONE_NUMBER_ID`,
+   `WHATSAPP_TEMPLATE=aviso_mgyj`, `WHATSAPP_TEMPLATE_LANG=es_CO`. Reinicia.
+5. En el perfil aparecerá "Avisos por WhatsApp". Solo reciben quienes lo activen. Meta cobra por conversación
+   (revisa sus tarifas para Colombia).
+
 ## 7. Buscadores (SEO)
 
 - `https://mgyjmarket.co/robots.txt` y `https://mgyjmarket.co/sitemap.xml` se generan solos (usan `FRONTEND_URL`).
