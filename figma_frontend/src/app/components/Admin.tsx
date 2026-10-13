@@ -1,11 +1,12 @@
 import { motion } from "motion/react";
-import { ArrowLeft, Users, Package, BarChart3, Ban, Trash2, FileText, Edit2, CheckCircle, RefreshCw, ShoppingBag, MessageSquare, Percent, AlertTriangle, Star, IdCard, Undo2, Ticket, ScrollText } from "lucide-react";
+import { ArrowLeft, Users, Package, BarChart3, Ban, Trash2, FileText, Edit2, CheckCircle, RefreshCw, ShoppingBag, MessageSquare, Percent, AlertTriangle, Star, IdCard, Undo2, Ticket, ScrollText, Wallet } from "lucide-react";
 import { useState, useEffect } from "react";
 import { api, ApiError } from "../../lib/api";
 import { useProducts } from "../context/ProductContext";
 import { BarraPagina } from "./BarraPagina";
 import { AdminVerificaciones } from "./AdminVerificaciones";
 import { AdminDevoluciones } from "./AdminDevoluciones";
+import { AdminRetiros } from "./AdminRetiros";
 import { AdminCupones } from "./AdminCupones";
 import { AdminRegistro } from "./AdminRegistro";
 import { ExportarVentas } from "./ExportarVentas";
@@ -98,7 +99,7 @@ const cop = (n: number) => `$${Number(n || 0).toLocaleString("es-CO")}`;
 
 export function Admin({ onNavigate }: AdminProps) {
   const { refresh: refreshCatalog } = useProducts();
-  const [activeTab, setActiveTab] = useState<"usuarios" | "productos" | "estadisticas" | "finanzas" | "reclamos" | "resenas" | "verificaciones" | "devoluciones" | "cupones" | "registro">("usuarios");
+  const [activeTab, setActiveTab] = useState<"usuarios" | "productos" | "estadisticas" | "finanzas" | "reclamos" | "resenas" | "verificaciones" | "devoluciones" | "retiros" | "cupones" | "registro">("usuarios");
 
   // ── Moderación de reseñas ──
   interface ReviewAdmin {
@@ -386,6 +387,11 @@ export function Admin({ onNavigate }: AdminProps) {
           <button onClick={() => setActiveTab("cupones")} className={tabClass("cupones")}>
             <span className="flex items-center gap-2">
               <Ticket className="w-4 h-4" /> Cupones
+            </span>
+          </button>
+          <button onClick={() => setActiveTab("retiros")} className={tabClass("retiros")}>
+            <span className="flex items-center gap-2">
+              <Wallet className="w-4 h-4" /> Retiros
             </span>
           </button>
           <button onClick={() => setActiveTab("devoluciones")} className={tabClass("devoluciones")}>
@@ -837,6 +843,7 @@ export function Admin({ onNavigate }: AdminProps) {
 
           {activeTab === "verificaciones" && <AdminVerificaciones />}
           {activeTab === "devoluciones" && <AdminDevoluciones />}
+          {activeTab === "retiros" && <AdminRetiros onChange={loadFinance} />}
           {activeTab === "cupones" && <AdminCupones />}
           {activeTab === "registro" && <AdminRegistro />}
 

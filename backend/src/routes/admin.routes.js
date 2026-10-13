@@ -29,6 +29,7 @@ router.patch("/users/:id/role", ctrl.setUserRole);
 router.delete("/products/:id", ctrl.deleteProduct);
 router.get("/finance", ctrl.finance);
 router.get("/withdrawals", ctrl.listWithdrawals);
+router.get("/withdrawals/:id(\\d+)/destination", ctrl.withdrawalDestination);
 router.patch("/withdrawals/:id", ctrl.resolveWithdrawal);
 router.get("/settings", ctrl.getSettings);
 router.put("/settings/commission", ctrl.setCommission);

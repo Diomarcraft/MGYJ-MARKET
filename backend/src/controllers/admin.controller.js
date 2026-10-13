@@ -5,6 +5,7 @@ const statsModel = require("../models/stats.model");
 const pool = require("../config/database");
 const walletModel = require("../models/wallet.model");
 const withdrawalService = require("../services/withdrawal.service");
+const audit = require("../services/audit.service");
 const paymentService = require("../services/payment.service");
 const settings = require("../services/settings.service");
 const webhookEvents = require("../services/webhookEvents.service");
@@ -92,14 +93,70 @@ const finance = asyncHandler(async (req, res) => {
   });
 });
 
+// ?status=OPEN → los que esperan acción (PENDING o PROCESSING).
 const listWithdrawals = asyncHandler(async (req, res) => {
   const status = req.query.status ? String(req.query.status) : null;
+  const where = status === "OPEN" ? "WHERE w.wdrl_status IN ('PENDING','PROCESSING')" : status ? "WHERE w.wdrl_status = ?" : "";
   const [rows] = await pool.query(
     `SELECT w.*, u.user_email FROM withdrawals w JOIN users u ON u.user_id = w.wdrl_seller_id
-     ${status ? "WHERE w.wdrl_status = ?" : ""} ORDER BY w.wdrl_id DESC LIMIT 100`,
-    status ? [status] : []
+     ${where} ORDER BY w.wdrl_id DESC LIMIT 100`,
+    status && status !== "OPEN" ? [status] : []
   );
-  res.json({ withdrawals: rows.map((r) => ({ ...walletModel.rowToWithdrawal(r), sellerId: r.wdrl_seller_id, sellerEmail: r.user_email })) });
+  res.json({
+    withdrawals: rows.map((r) => ({
+      ...walletModel.rowToWithdrawal(r),
+      sellerId: r.wdrl_seller_id,
+      sellerEmail: r.user_email,
+      holderName: snapshotOf(r)?.holderName || null,
+    })),
+  });
+});
+
+function snapshotOf(row) {
+  try {
+    return typeof row.wdrl_payout_snapshot === "string" ? JSON.parse(row.wdrl_payout_snapshot) : row.wdrl_payout_snapshot;
+  } catch {
+    return null;
+  }
+}
+
+// GET /api/admin/withdrawals/:id/destination — número COMPLETO de la
+// cuenta del vendedor, para que el admin haga la transferencia a mano
+// (PAYOUT_MODE=manual). Solo admin con 2FA; cada consulta queda en el
+// registro de auditoría y la respuesta nunca se guarda en caché.
+const withdrawalDestination = asyncHandler(async (req, res) => {
+  const row = await walletModel.findWithdrawal(req.params.id);
+  if (!row) return res.status(404).json({ error: "Retiro no encontrado." });
+  if (row.wdrl_mode !== "MANUAL") {
+    return res.status(409).json({ error: "Solo los retiros en modo MANUAL se pagan a mano." });
+  }
+  const account = await walletModel.getPayoutAccount(row.wdrl_seller_id);
+  if (!account) return res.status(404).json({ error: "El vendedor ya no tiene una cuenta de desembolso registrada." });
+  let dest;
+  try {
+    dest = walletModel.rowToDestination(account, null);
+  } catch {
+    return res.status(409).json({
+      error: "No se pudo leer el número de la cuenta (la llave PAYOUT_ENCRYPTION_KEY cambió después de que el vendedor la registró). Pídele que vuelva a guardar su cuenta en su billetera.",
+    });
+  }
+  await audit.registrar({ adminId: req.userId, accion: "Ver datos de desembolso", tipo: "retiro", id: row.wdrl_id, ip: req.ip });
+  const snapLast4 = snapshotOf(row)?.numberLast4 || null;
+  const currentLast4 = String(dest.number || "").replace(/\D/g, "").slice(-4);
+  res.set("Cache-Control", "no-store");
+  res.json({
+    destination: {
+      type: dest.type,
+      bankName: dest.bankName || "",
+      accountType: dest.accountType || "",
+      number: dest.number,
+      holderName: dest.holderName,
+      holderDocType: dest.holderDocType,
+      holderDocument: dest.holderDocument,
+    },
+    // Si el vendedor cambió su cuenta después de pedir el retiro, se avisa.
+    changedSinceRequest: !!snapLast4 && snapLast4 !== currentLast4,
+  });
 });
 
 // Solo para PAYOUT_MODE=manual: el admin hizo la transferencia por
@@ -229,6 +286,6 @@ const deleteReview = asyncHandler(async (req, res) => {
 module.exports = {
   listReviews, deleteReview,
   listClaims, resolveClaim,
-  overview, setUserActive, setUserRole, deleteProduct, finance, listWithdrawals, resolveWithdrawal,
+  overview, setUserActive, setUserRole, deleteProduct, finance, listWithdrawals, withdrawalDestination, resolveWithdrawal,
   getSettings, setCommission, listWebhookEvents, markOrderDelivered,
 };
