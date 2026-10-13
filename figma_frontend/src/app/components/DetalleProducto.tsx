@@ -21,6 +21,7 @@ import { EspecificacionesGrid } from "./EspecificacionesTecnicas";
 import { api, ApiError } from "../../lib/api";
 import { useFavorites } from "../context/FavoritesContext";
 import { PreguntasProducto } from "./PreguntasProducto";
+import { BarraPagina } from "./BarraPagina";
 
 interface DetalleProductoProps {
   onNavigate: (view: string) => void;
@@ -287,7 +288,8 @@ export function DetalleProducto({ onNavigate, productId, isVisitor }: DetallePro
   const displayImages = product.images.length > 0 ? product.images : [product.image];
 
   return (
-    <div className="size-full bg-background overflow-auto">
+    <div className="size-full bg-[#f6f7fb] overflow-auto">
+      <BarraPagina onNavigate={onNavigate} />
       <div className="max-w-7xl mx-auto px-4 py-8">
         {/* Header */}
         <div className="flex items-center gap-4 mb-6">

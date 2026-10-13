@@ -7,6 +7,7 @@ import { api } from "../../lib/api";
 import { EspecificacionesEditor, validateSpecs, emptySpec, type Spec } from "./EspecificacionesTecnicas";
 import { optimizarImagen } from "../../lib/imagenes";
 import { EditorVariantes, variantesVacias, variantesPayload, problemaVariantes, stockTotal, type VariantesForm } from "./EditorVariantes";
+import { BarraPagina } from "./BarraPagina";
 
 interface PublicarProductoProps {
   onNavigate: (view: string) => void;
@@ -147,7 +148,8 @@ export function PublicarProducto({ onNavigate }: PublicarProductoProps) {
 
 
   return (
-    <div className="size-full bg-background overflow-auto">
+    <div className="size-full bg-[#f6f7fb] overflow-auto">
+      <BarraPagina onNavigate={onNavigate} />
       <div className="max-w-4xl mx-auto px-4 py-8">
         <div className="flex items-center gap-4 mb-8">
           <button aria-label="Volver"
