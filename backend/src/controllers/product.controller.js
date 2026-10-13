@@ -143,7 +143,17 @@ async function assertOwnerOrAdmin(req, res) {
     res.status(403).json({ error: "No puedes modificar este producto." });
     return false;
   }
+  // Un admin actuando sobre el producto de otra persona: queda registrado.
+  req.adminOnForeignProduct = isAdmin && String(owner.sellerId) !== String(req.userId);
   return true;
+}
+
+function auditForeign(req, accion) {
+  if (!req.adminOnForeignProduct) return;
+  const detalles = req.body && req.body.estado ? { estado: req.body.estado } : null;
+  require("../services/audit.service")
+    .registrar({ adminId: req.userId, accion, tipo: "producto", id: req.params.id, detalles, ip: req.ip })
+    .catch((err) => console.error("Auditoría:", err.message));
 }
 
 const update = asyncHandler(async (req, res) => {
@@ -187,6 +197,7 @@ const update = asyncHandler(async (req, res) => {
   if (previousImages) imageStore.deleteUnused(previousImages, updates.images);
   if (variantsChanged) await variantsService.save(req.params.id, cleanVariants);
   productSearch.invalidate();
+  auditForeign(req, "Editar producto de un vendedor");
   const product = await productModel.findById(req.params.id);
   res.json({ product });
 });
@@ -195,6 +206,7 @@ const remove = asyncHandler(async (req, res) => {
   if (!(await assertOwnerOrAdmin(req, res))) return;
   await productModel.softDelete(req.params.id);
   productSearch.invalidate();
+  auditForeign(req, "Eliminar producto de un vendedor");
   res.json({ ok: true });
 });
 

@@ -1,5 +1,5 @@
 import { motion } from "motion/react";
-import { ArrowLeft, Users, Package, BarChart3, Ban, Trash2, FileText, Edit2, CheckCircle, RefreshCw, ShoppingBag, MessageSquare, Percent, AlertTriangle, Star, IdCard, Undo2, Ticket } from "lucide-react";
+import { ArrowLeft, Users, Package, BarChart3, Ban, Trash2, FileText, Edit2, CheckCircle, RefreshCw, ShoppingBag, MessageSquare, Percent, AlertTriangle, Star, IdCard, Undo2, Ticket, ScrollText } from "lucide-react";
 import { useState, useEffect } from "react";
 import { api, ApiError } from "../../lib/api";
 import { useProducts } from "../context/ProductContext";
@@ -7,6 +7,7 @@ import { BarraPagina } from "./BarraPagina";
 import { AdminVerificaciones } from "./AdminVerificaciones";
 import { AdminDevoluciones } from "./AdminDevoluciones";
 import { AdminCupones } from "./AdminCupones";
+import { AdminRegistro } from "./AdminRegistro";
 import { datosPendientes, camposPendientes } from "../legal/negocio";
 
 interface AdminProps {
@@ -96,7 +97,7 @@ const cop = (n: number) => `$${Number(n || 0).toLocaleString("es-CO")}`;
 
 export function Admin({ onNavigate }: AdminProps) {
   const { refresh: refreshCatalog } = useProducts();
-  const [activeTab, setActiveTab] = useState<"usuarios" | "productos" | "estadisticas" | "finanzas" | "reclamos" | "resenas" | "verificaciones" | "devoluciones" | "cupones">("usuarios");
+  const [activeTab, setActiveTab] = useState<"usuarios" | "productos" | "estadisticas" | "finanzas" | "reclamos" | "resenas" | "verificaciones" | "devoluciones" | "cupones" | "registro">("usuarios");
 
   // ── Moderación de reseñas ──
   interface ReviewAdmin {
@@ -399,6 +400,11 @@ export function Admin({ onNavigate }: AdminProps) {
           <button onClick={() => setActiveTab("resenas")} className={tabClass("resenas")}>
             <span className="flex items-center gap-2">
               <Star className="w-4 h-4" /> Reseñas{reviewFilter === "reported" ? ` reportadas (${reviews.length})` : ""}
+            </span>
+          </button>
+          <button onClick={() => setActiveTab("registro")} className={tabClass("registro")}>
+            <span className="flex items-center gap-2">
+              <ScrollText className="w-4 h-4" /> Registro
             </span>
           </button>
         </div>
@@ -821,6 +827,7 @@ export function Admin({ onNavigate }: AdminProps) {
           {activeTab === "verificaciones" && <AdminVerificaciones />}
           {activeTab === "devoluciones" && <AdminDevoluciones />}
           {activeTab === "cupones" && <AdminCupones />}
+          {activeTab === "registro" && <AdminRegistro />}
 
           {/* RESEÑAS */}
           {activeTab === "resenas" && (

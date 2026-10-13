@@ -4,6 +4,12 @@ const { requireAuth, requireRole } = require("../middlewares/auth.middleware");
 const { asyncHandler } = require("../middlewares/error.middleware");
 
 router.use(requireAuth, requireRole("admin"), require("../controllers/twoFactor.controller").requireAdmin2fa);
+// Cada cambio hecho desde el panel queda en el registro de auditoría.
+const audit = require("../services/audit.service");
+router.use(audit.auditAdmin);
+router.get("/audit", asyncHandler(async (req, res) => {
+  res.json({ entries: await audit.listar({ limit: req.query.limit, before: req.query.before }) });
+}));
 router.get("/overview", ctrl.overview);
 router.patch("/users/:id/active", ctrl.setUserActive);
 router.patch("/users/:id/role", ctrl.setUserRole);

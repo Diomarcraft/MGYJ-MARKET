@@ -984,4 +984,24 @@ test("API de punta a punta", { skip: db.SKIP, timeout: 180000 }, async (t) => {
     await call("PUT", "/cart/items", { token: btk, body: { productId: pid, quantity: 1 } });
     assert.match((await call("POST", "/payments/coupon", { token: btk, body: { code: "LANZA20" } })).body.error, /activo/);
   });
+
+  await t.test("registro de acciones del admin: quién, qué y cuándo, sin datos sensibles", async () => {
+    const admin = await mkUser("auditor", "admin", "Clave.Auditor.2026");
+    const atk = (await login(admin.email, admin.password, "10.19.0.1")).body.token;
+    const target = await mkUser("auditado", "comprador", "ClaveAuditado1");
+    const r = await call("PATCH", `/admin/users/${target.id}/role`, { token: atk, body: { role: "vendedor", rol: "vendedor", password: "no-debe-guardarse" } });
+    assert.ok(r.status < 400, JSON.stringify(r.body));
+    // Una acción que falla no se registra.
+    assert.strictEqual((await call("PATCH", "/admin/coupons/999999", { token: atk, body: { active: false } })).status, 404);
+    await new Promise((res) => setTimeout(res, 200)); // se guarda al terminar la respuesta
+    const { entries } = (await call("GET", "/admin/audit?limit=20", { token: atk })).body;
+    const mine = entries.filter((e) => e.adminId === String(admin.id));
+    assert.strictEqual(mine.length, 1);
+    assert.strictEqual(mine[0].accion, "Cambiar rol de usuario");
+    assert.strictEqual(mine[0].objetivo, String(target.id));
+    assert.ok(!JSON.stringify(mine[0].detalles).includes("no-debe-guardarse"), "la contraseña no se guarda");
+    // Un comprador no puede ver el registro.
+    const btk = (await login(buyer.email, buyer.password, "10.19.0.2")).body.token;
+    assert.strictEqual((await call("GET", "/admin/audit", { token: btk })).status, 403);
+  });
 });
