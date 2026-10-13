@@ -27,3 +27,14 @@ test("CSP: solo scripts propios; Sentry y Plausible únicamente si están config
   assert.ok(full.scriptSrc.includes("https://plausible.io"));
   assert.deepStrictEqual(full.upgradeInsecureRequests, []);
 });
+
+test("SEO: datos estructurados del producto, sin poder romper la página", () => {
+  const out = seo.injectMeta(HTML, {
+    title: "x", url: "https://x.co/producto/1",
+    jsonLd: { "@type": "Product", name: "Zapato </script><script>alert(1)</script>", offers: { price: 1000, priceCurrency: "COP" } },
+  });
+  const m = out.match(/<script type="application\/ld\+json">([\s\S]*?)<\/script>/);
+  assert.ok(m, "hay JSON-LD");
+  assert.ok(!m[1].includes("</script>") && !m[1].includes("<script>"), "el nombre no cierra la etiqueta");
+  assert.strictEqual(JSON.parse(m[1]).name, "Zapato </script><script>alert(1)</script>", "el JSON sigue siendo válido");
+});
