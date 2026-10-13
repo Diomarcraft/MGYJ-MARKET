@@ -239,7 +239,7 @@ export function MisProductos({ onNavigate }: MisProductosProps) {
                         whileTap={{ scale: 0.97 }}
                         onClick={() => handleDelete(producto.id)}
                         disabled={busyId === producto.id}
-                        className="flex items-center justify-center gap-1.5 px-3 py-2 bg-red-50 text-red-600 rounded-lg hover:bg-red-100 transition-colors text-xs disabled:opacity-50"
+                        className="flex items-center justify-center gap-1.5 px-3 py-2 bg-red-50 text-red-700 rounded-lg hover:bg-red-100 transition-colors text-xs disabled:opacity-50"
                       >
                         <Trash2 className="w-3.5 h-3.5" />
                         Eliminar

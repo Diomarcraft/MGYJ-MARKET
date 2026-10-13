@@ -1,6 +1,6 @@
 import { useState, useEffect, useRef, useCallback, lazy, Suspense } from "react";
 import { viewToPath, pathToView, requiresAuth, viewTitle } from "./rutas";
-import { motion, AnimatePresence } from "motion/react";
+import { motion, AnimatePresence, MotionConfig } from "motion/react";
 import { Mail, Lock, Eye, EyeOff, User, Phone, ArrowLeft, Bell, MessageCircle, ShoppingBag, X, ShieldCheck } from "lucide-react";
 import { api } from "../lib/api";
 import { iniciarTiempoReal, detenerTiempoReal, alRecibir } from "../lib/tiempoReal";
@@ -453,9 +453,10 @@ function AppContent() {
                 transition={{ type: "spring", stiffness: 300 }}
               />
             </div>
-            <p className="text-muted-foreground">
+            {/* Título principal de la página (lectores de pantalla y buscadores). */}
+            <h1 className="text-base font-normal text-muted-foreground">
               {isLogin ? "Ingresa a tu cuenta" : "Crea tu cuenta nueva"}
-            </p>
+            </h1>
           </motion.div>
 
           {/* Toggle entre Login y Registro */}
@@ -582,6 +583,8 @@ function AppContent() {
                     <button
                       type="button"
                       onClick={() => setShowPassword(!showPassword)}
+                      aria-label={showPassword ? "Ocultar contraseña" : "Mostrar contraseña"}
+                      aria-pressed={showPassword}
                       className="absolute right-3 top-1/2 -translate-y-1/2 text-muted-foreground hover:text-foreground transition-colors"
                     >
                       {showPassword ? <EyeOff className="w-5 h-5" /> : <Eye className="w-5 h-5" />}
@@ -691,6 +694,9 @@ function AppContent() {
 
 export default function App() {
   return (
+    // reducedMotion="user": si la persona activó "reducir movimiento" en su
+    // sistema, las animaciones se omiten (accesibilidad, WCAG 2.3.3).
+    <MotionConfig reducedMotion="user">
     <UserProvider>
       <ProductProvider>
         <CartProvider>
@@ -704,5 +710,6 @@ export default function App() {
         </CartProvider>
       </ProductProvider>
     </UserProvider>
+    </MotionConfig>
   );
 }

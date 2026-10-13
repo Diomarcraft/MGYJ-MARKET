@@ -474,6 +474,7 @@ export function MiBilletera({ onNavigate }: MiBilleteraProps) {
                     onChange={(e) => setAmount(e.target.value.replace(/[^0-9]/g, ""))}
                     inputMode="numeric"
                     placeholder="Monto a retirar"
+                    aria-label="Monto a retirar en pesos"
                     className={`${fieldCls} pl-8`}
                     disabled={!summary.canWithdrawNow}
                   />
@@ -541,24 +542,24 @@ export function MiBilletera({ onNavigate }: MiBilleteraProps) {
                   <div className="space-y-3">
                     {accType === "BANK" ? (
                       <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                        <input value={bankName} onChange={(e) => setBankName(e.target.value)} placeholder="Banco (ej. Bancolombia)" className={fieldCls} />
-                        <select value={accountType} onChange={(e) => setAccountType(e.target.value)} className={fieldCls}>
+                        <input value={bankName} onChange={(e) => setBankName(e.target.value)} placeholder="Banco (ej. Bancolombia)" aria-label="Banco" className={fieldCls} />
+                        <select value={accountType} onChange={(e) => setAccountType(e.target.value)} aria-label="Tipo de cuenta" className={fieldCls}>
                           <option value="AHORROS">Ahorros</option>
                           <option value="CORRIENTE">Corriente</option>
                         </select>
-                        <input value={accountNumber} onChange={(e) => setAccountNumber(e.target.value.replace(/[^0-9]/g, ""))} inputMode="numeric" placeholder="Número de cuenta" className={`${fieldCls} sm:col-span-2`} />
+                        <input value={accountNumber} onChange={(e) => setAccountNumber(e.target.value.replace(/[^0-9]/g, ""))} inputMode="numeric" placeholder="Número de cuenta" aria-label="Número de cuenta" className={`${fieldCls} sm:col-span-2`} />
                       </div>
                     ) : (
-                      <input value={phone} onChange={(e) => setPhone(e.target.value.replace(/[^0-9]/g, "").slice(0, 10))} inputMode="numeric" placeholder={`Celular registrado en ${ACCOUNT_LABEL[accType]}`} className={fieldCls} />
+                      <input value={phone} onChange={(e) => setPhone(e.target.value.replace(/[^0-9]/g, "").slice(0, 10))} inputMode="numeric" placeholder={`Celular registrado en ${ACCOUNT_LABEL[accType]}`} aria-label={`Celular registrado en ${ACCOUNT_LABEL[accType]}`} className={fieldCls} />
                     )}
-                    <input value={holderName} onChange={(e) => setHolderName(e.target.value)} placeholder="Nombre completo del titular" className={fieldCls} />
+                    <input value={holderName} onChange={(e) => setHolderName(e.target.value)} placeholder="Nombre completo del titular" aria-label="Nombre completo del titular" className={fieldCls} />
                     <div className="grid grid-cols-3 gap-3">
-                      <select value={holderDocType} onChange={(e) => setHolderDocType(e.target.value)} className={fieldCls}>
+                      <select value={holderDocType} onChange={(e) => setHolderDocType(e.target.value)} aria-label="Tipo de documento del titular" className={fieldCls}>
                         <option value="CC">CC</option>
                         <option value="CE">CE</option>
                         <option value="NIT">NIT</option>
                       </select>
-                      <input value={holderDocument} onChange={(e) => setHolderDocument(e.target.value.replace(/[^0-9]/g, ""))} inputMode="numeric" placeholder="Documento del titular" className={`${fieldCls} col-span-2`} />
+                      <input value={holderDocument} onChange={(e) => setHolderDocument(e.target.value.replace(/[^0-9]/g, ""))} inputMode="numeric" placeholder="Documento del titular" aria-label="Documento del titular" className={`${fieldCls} col-span-2`} />
                     </div>
                   </div>
 

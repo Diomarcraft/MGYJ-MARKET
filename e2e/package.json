@@ -1,0 +1,16 @@
+{
+  "name": "mgyj-e2e",
+  "private": true,
+  "description": "Pruebas de navegador de MGYJ MARKET (Playwright + axe)",
+  "scripts": {
+    "test": "playwright test",
+    "test:ver": "playwright test --headed",
+    "reporte": "playwright show-report"
+  },
+  "devDependencies": {
+    "@axe-core/playwright": "^4.13.0",
+    "@playwright/test": "^1.64.0",
+    "dotenv": "^16.6.1",
+    "mysql2": "^3.24.6"
+  }
+}

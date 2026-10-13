@@ -21,3 +21,8 @@ backend/backups/
 *.log
 .DS_Store
 Thumbs.db
+
+# Pruebas de navegador (resultados y reportes)
+e2e/node_modules/
+e2e/test-results/
+e2e/playwright-report/

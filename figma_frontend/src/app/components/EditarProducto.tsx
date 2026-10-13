@@ -301,6 +301,7 @@ function EditarProductoForm({ onNavigate, producto }: { onNavigate: (view: strin
                   <button
                     type="button"
                     onClick={() => removeImage(index)}
+                    aria-label={`Quitar imagen ${index + 1}`}
                     className="absolute top-1 right-1 p-1 bg-red-500 text-white rounded-full hover:bg-red-600 shadow"
                   >
                     <X className="w-3 h-3" />

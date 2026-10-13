@@ -33,6 +33,21 @@ CREATE TABLE `accesses` (
   CONSTRAINT `accesses_ibfk_1` FOREIGN KEY (`acce_user_id`) REFERENCES `users` (`user_id`) ON DELETE CASCADE ON UPDATE CASCADE
 ) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
 
+DROP TABLE IF EXISTS `admin_audit_log`;
+CREATE TABLE `admin_audit_log` (
+  `aud_id` bigint NOT NULL AUTO_INCREMENT,
+  `aud_admin_id` bigint NOT NULL,
+  `aud_action` varchar(60) COLLATE utf8mb4_unicode_ci NOT NULL,
+  `aud_target_type` varchar(30) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+  `aud_target_id` varchar(40) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+  `aud_details` text COLLATE utf8mb4_unicode_ci,
+  `aud_ip` varchar(45) COLLATE utf8mb4_unicode_ci DEFAULT NULL,
+  `aud_created_at` datetime(6) NOT NULL DEFAULT CURRENT_TIMESTAMP(6),
+  PRIMARY KEY (`aud_id`),
+  KEY `aud_admin_idx` (`aud_admin_id`,`aud_id`),
+  KEY `aud_created_idx` (`aud_created_at`)
+) ENGINE=InnoDB DEFAULT CHARSET=utf8mb4 COLLATE=utf8mb4_unicode_ci;
+
 DROP TABLE IF EXISTS `cart_items`;
 CREATE TABLE `cart_items` (
   `cari_id` bigint NOT NULL AUTO_INCREMENT,
@@ -883,6 +898,8 @@ CREATE TABLE `users` (
   `user_created_by` bigint DEFAULT NULL,
   `user_updated_at` datetime(6) DEFAULT NULL ON UPDATE CURRENT_TIMESTAMP(6),
   `user_updated_by` bigint DEFAULT NULL,
+  `user_whatsapp_opt_in` tinyint(1) NOT NULL DEFAULT '0',
+  `user_whatsapp_opt_in_at` datetime(6) DEFAULT NULL,
   PRIMARY KEY (`user_id`),
   UNIQUE KEY `user_email_UNIQUE` (`user_email`),
   UNIQUE KEY `user_document_number_UNIQUE` (`user_document_number`),

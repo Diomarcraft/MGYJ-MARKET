@@ -101,8 +101,22 @@ cd backend
 npm test          # rápidas, no necesitan base de datos
 npm run test:db   # contra MySQL (crea y borra una base temporal)
 cd ../figma_frontend
+npm run typecheck # revisión de tipos (TypeScript estricto)
 npm run build     # verifica que el frontend compile
 ```
+
+Pruebas de navegador (abren Microsoft Edge y usan la tienda como un cliente: registro,
+publicar, editar, comprar, panel admin; además revisan accesibilidad y la vista de celular):
+
+```bash
+cd e2e
+npm install       # solo la primera vez
+npm test          # sin ventana (~4 minutos); usa su propia base mgyj_e2e_navegador
+npm run test:ver  # viendo el navegador
+```
+
+Si una prueba falla, en `e2e/test-results/` queda una captura de pantalla de lo que vio.
+GitHub corre todas estas pruebas solas en cada pull request (pestaña **Checks**).
 
 ---
 

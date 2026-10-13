@@ -114,7 +114,8 @@ export function Carrito({ onNavigate }: CarritoProps) {
                     <div className="flex flex-col items-end justify-between gap-2">
                       <button
                         onClick={() => removeItem(item.id, item.variantId || 0)}
-                        className="p-1.5 text-red-400 hover:text-red-600 hover:bg-red-50 rounded-lg transition-colors"
+                        aria-label={`Quitar ${item.name} del carrito`}
+                        className="p-1.5 text-red-600 hover:text-red-700 hover:bg-red-50 rounded-lg transition-colors"
                       >
                         <Trash2 className="w-4 h-4" />
                       </button>
@@ -122,13 +123,15 @@ export function Carrito({ onNavigate }: CarritoProps) {
                       <div className="flex items-center gap-2 bg-muted rounded-lg p-1">
                         <button
                           onClick={() => updateQuantity(item.id, item.quantity - 1, item.variantId || 0)}
+                          aria-label={`Quitar una unidad de ${item.name}`}
                           className="w-7 h-7 flex items-center justify-center hover:bg-white rounded-md transition-colors"
                         >
                           <Minus className="w-3 h-3" />
                         </button>
-                        <span className="w-6 text-center text-sm font-medium">{item.quantity}</span>
+                        <span className="w-6 text-center text-sm font-medium" aria-live="polite" aria-label={`Cantidad: ${item.quantity}`}>{item.quantity}</span>
                         <button
                           onClick={() => updateQuantity(item.id, item.quantity + 1, item.variantId || 0)}
+                          aria-label={`Agregar una unidad de ${item.name}`}
                           disabled={item.stock !== undefined && item.quantity >= item.stock}
                           className="w-7 h-7 flex items-center justify-center hover:bg-white rounded-md transition-colors disabled:opacity-40 disabled:cursor-not-allowed"
                         >
@@ -146,7 +149,7 @@ export function Carrito({ onNavigate }: CarritoProps) {
 
               <button
                 onClick={() => { if (confirm("¿Vaciar el carrito?")) clearCart(); }}
-                className="text-sm text-red-500 hover:text-red-700 transition-colors"
+                className="text-sm text-red-700 hover:text-red-800 hover:underline transition-colors"
               >
                 Vaciar carrito
               </button>

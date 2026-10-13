@@ -293,11 +293,11 @@ export function Perfil({ onNavigate, userRole }: PerfilProps) {
 
           <div className="space-y-4">
             <div>
-              <label className="block text-foreground mb-2">
+              <label htmlFor="perfil-campo-1" className="block text-foreground mb-2">
                 <User className="inline w-4 h-4 mr-2" />
                 Nombre completo
               </label>
-              <input
+              <input id="perfil-campo-1"
                 type="text"
                 value={nombre}
                 onChange={(e) => setNombre(e.target.value)}
@@ -306,20 +306,20 @@ export function Perfil({ onNavigate, userRole }: PerfilProps) {
             </div>
 
             <div>
-              <label className="block text-foreground mb-2">
+              <label htmlFor="perfil-campo-2" className="block text-foreground mb-2">
                 <Mail className="inline w-4 h-4 mr-2" />
                 Correo electrónico
               </label>
-              <input type="email" value={currentUser?.email || ""} readOnly className={lockedCls} />
+              <input id="perfil-campo-2" type="email" value={currentUser?.email || ""} readOnly className={lockedCls} />
               <p className="text-xs text-muted-foreground mt-1">El correo no se puede cambiar desde aquí.</p>
             </div>
 
             <div>
-              <label className="block text-foreground mb-2">
+              <label htmlFor="perfil-campo-3" className="block text-foreground mb-2">
                 <Phone className="inline w-4 h-4 mr-2" />
                 Teléfono
               </label>
-              <input
+              <input id="perfil-campo-3"
                 type="tel"
                 value={telefono}
                 onChange={(e) => setTelefono(e.target.value)}
@@ -378,11 +378,11 @@ export function Perfil({ onNavigate, userRole }: PerfilProps) {
             </div>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <div>
-                <label className="block text-foreground mb-2">Tipo de documento</label>
+                <label htmlFor="perfil-campo-4" className="block text-foreground mb-2">Tipo de documento</label>
                 {hasDocument ? (
-                  <input value={currentUser?.documentType || "—"} readOnly className={lockedCls} />
+                  <input id="perfil-campo-4" value={currentUser?.documentType || "—"} readOnly className={lockedCls} />
                 ) : (
-                  <select
+                  <select id="perfil-campo-4"
                     value={documentTypeId}
                     onChange={(e) => setDocumentTypeId(e.target.value)}
                     className={fieldCls}
@@ -395,8 +395,8 @@ export function Perfil({ onNavigate, userRole }: PerfilProps) {
                 )}
               </div>
               <div>
-                <label className="block text-foreground mb-2">Número de documento</label>
-                <input
+                <label htmlFor="perfil-campo-5" className="block text-foreground mb-2">Número de documento</label>
+                <input id="perfil-campo-5"
                   value={documentNumber}
                   readOnly={hasDocument}
                   onChange={(e) => setDocumentNumber(e.target.value.replace(/[^A-Za-z0-9]/g, ""))}
@@ -418,15 +418,15 @@ export function Perfil({ onNavigate, userRole }: PerfilProps) {
             {/* Sexo y género — siempre editables */}
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
               <div>
-                <label className="block text-foreground mb-2">Sexo</label>
-                <select value={sexId} onChange={(e) => setSexId(e.target.value)} className={fieldCls}>
+                <label htmlFor="perfil-campo-6" className="block text-foreground mb-2">Sexo</label>
+                <select id="perfil-campo-6" value={sexId} onChange={(e) => setSexId(e.target.value)} className={fieldCls}>
                   <option value="">Sin especificar</option>
                   {catalogs?.sexes.map((s) => <option key={s.id} value={s.id}>{s.name}</option>)}
                 </select>
               </div>
               <div>
-                <label className="block text-foreground mb-2">Género</label>
-                <select
+                <label htmlFor="perfil-campo-7" className="block text-foreground mb-2">Género</label>
+                <select id="perfil-campo-7"
                   value={genderId}
                   onChange={(e) => { setGenderId(e.target.value); setGenderOther(""); }}
                   className={fieldCls}
@@ -440,8 +440,8 @@ export function Perfil({ onNavigate, userRole }: PerfilProps) {
             </div>
             {isOtherGender && (
               <div>
-                <label className="block text-foreground mb-2">Especifica tu género</label>
-                <input
+                <label htmlFor="perfil-campo-8" className="block text-foreground mb-2">Especifica tu género</label>
+                <input id="perfil-campo-8"
                   value={genderOther}
                   maxLength={50}
                   onChange={(e) => setGenderOther(e.target.value)}
@@ -459,8 +459,8 @@ export function Perfil({ onNavigate, userRole }: PerfilProps) {
                   </p>
                 </div>
                 <div>
-                  <label className="block text-foreground mb-2">Nombre de la empresa</label>
-                  <input
+                  <label htmlFor="perfil-campo-9" className="block text-foreground mb-2">Nombre de la empresa</label>
+                  <input id="perfil-campo-9"
                     type="text"
                     value={companyName}
                     onChange={(e) => setCompanyName(e.target.value)}
@@ -468,8 +468,8 @@ export function Perfil({ onNavigate, userRole }: PerfilProps) {
                   />
                 </div>
                 <div>
-                  <label className="block text-foreground mb-2">RUT de la empresa</label>
-                  <input
+                  <label htmlFor="perfil-campo-10" className="block text-foreground mb-2">RUT de la empresa</label>
+                  <input id="perfil-campo-10"
                     type="text"
                     value={companyRut}
                     onChange={(e) => setCompanyRut(e.target.value)}

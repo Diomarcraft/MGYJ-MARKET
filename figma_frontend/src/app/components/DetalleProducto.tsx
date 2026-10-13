@@ -83,7 +83,7 @@ function SelectorVariante({ titulo, opciones, valor, agotada, onElegir }: {
               onClick={() => onElegir(o)}
               className={`min-w-[44px] px-3 py-2 rounded-lg border text-sm transition-all ${
                 valor === o ? "border-[#1a2e5a] bg-[#1a2e5a] text-white" : "border-border bg-white hover:border-[#1a2e5a]/50"
-              } ${sinStock ? "line-through opacity-50" : ""}`}
+              } ${sinStock ? (valor === o ? "line-through" : "line-through text-slate-500 bg-slate-50") : ""}`}
             >
               {o}{sinStock && <span className="sr-only"> (agotado)</span>}
             </button>
@@ -539,6 +539,7 @@ export function DetalleProducto({ onNavigate, productId, isVisitor }: DetallePro
               <div className="flex items-center gap-4 mb-3">
                 <button
                   onClick={() => onNavigate(`vendedor-${product.sellerId}`)}
+                  aria-label={`Ver perfil de ${product.sellerInfo.name}`}
                   className="w-14 h-14 rounded-full overflow-hidden flex-shrink-0 hover:scale-105 transition-transform bg-gradient-to-br from-[#1a2e5a] to-[#2d7a3a] flex items-center justify-center text-white"
                 >
                   {product.sellerInfo.avatar ? (
