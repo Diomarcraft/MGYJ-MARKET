@@ -14,6 +14,7 @@ const legal = require("../config/legal");
 const { resolveCity } = require("../utils/colombia");
 
 const passwordPolicy = require("../utils/passwordPolicy");
+const pool = require("../config/database");
 const RECOVERY_MINUTES = 60;
 
 // Hash bcrypt de relleno: si la cuenta no existe se compara igual contra
@@ -138,6 +139,19 @@ const register = asyncHandler(async (req, res) => {
       return res.status(409).json({ error: "Ya existe una cuenta con esos datos (correo, usuario o documento)." });
     }
     throw err;
+  }
+
+  // Primer administrador de un despliegue nuevo: quien se registre con el
+  // correo de INITIAL_ADMIN_EMAIL, solo mientras no exista ningún admin.
+  const initialAdmin = String(process.env.INITIAL_ADMIN_EMAIL || "").trim().toLowerCase();
+  if (initialAdmin && initialAdmin === cleanEmail) {
+    const [[{ n }]] = await pool.query(
+      `SELECT COUNT(*) AS n FROM users_roles ur JOIN roles r ON r.role_id = ur.role_id WHERE r.role_code = 'ADMIN'`
+    );
+    if (Number(n) === 0) {
+      await userModel.setRole(userId, "admin");
+      console.log(`👑 ${cleanEmail} es el primer administrador (INITIAL_ADMIN_EMAIL).`);
+    }
   }
 
   const row = await userModel.findById(userId);

@@ -12,6 +12,7 @@
 // se daña. Sube la carpeta a otro lugar (Google Drive, S3, otro equipo).
 // Restaurar: npm run backup:restore -- <carpeta> <base_destino>
 require("dotenv").config({ path: require("path").join(__dirname, "../.env") });
+require("../src/config/dbEnv");
 const fs = require("fs");
 const path = require("path");
 const zlib = require("zlib");

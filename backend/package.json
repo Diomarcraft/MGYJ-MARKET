@@ -18,7 +18,8 @@
     "backup": "node scripts/backup.js",
     "backup:restore": "node scripts/restore.js",
     "db:init-produccion": "node scripts/init-produccion.js",
-    "db:schema-snapshot": "node scripts/schema-snapshot.js"
+    "db:schema-snapshot": "node scripts/schema-snapshot.js",
+    "start:prod": "node scripts/start-prod.js"
   },
   "dependencies": {
     "@sentry/node": "^10.76.2",
@@ -40,5 +41,8 @@
   },
   "allowScripts": {
     "esbuild@0.25.12": true
+  },
+  "engines": {
+    "node": ">=20"
   }
 }

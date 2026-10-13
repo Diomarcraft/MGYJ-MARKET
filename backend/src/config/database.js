@@ -1,5 +1,6 @@
 const mysql = require("mysql2/promise");
 require("dotenv").config();
+require("./dbEnv"); // MYSQL_URL / DATABASE_URL de los hostings
 
 // Pool de conexiones MySQL (mysql2 con soporte de promesas),
 // tal como recomienda la guía. Todo el resto de la app pide

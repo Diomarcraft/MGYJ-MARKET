@@ -5,6 +5,7 @@
 //
 //   npm run db:migrate
 require("dotenv").config({ path: require("path").join(__dirname, "../.env") });
+require("../src/config/dbEnv");
 const fs = require("fs");
 const path = require("path");
 const mysql = require("mysql2/promise");

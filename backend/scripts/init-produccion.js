@@ -10,6 +10,7 @@
 // No modifica la base de origen (DB_NAME). Si la base nueva ya tiene
 // tablas, se detiene.
 require("dotenv").config({ path: require("path").join(__dirname, "../.env") });
+require("../src/config/dbEnv");
 const crypto = require("crypto");
 const mysql = require("mysql2/promise");
 const bcrypt = require("bcryptjs");

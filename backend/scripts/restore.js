@@ -6,6 +6,7 @@
 // --force solo si de verdad quieres reemplazarla). Las imágenes se
 // restauran copiando la carpeta uploads/ de la copia a backend/uploads.
 require("dotenv").config({ path: require("path").join(__dirname, "../.env") });
+require("../src/config/dbEnv");
 const fs = require("fs");
 const path = require("path");
 const zlib = require("zlib");

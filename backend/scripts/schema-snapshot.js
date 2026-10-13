@@ -11,6 +11,7 @@
 //      mysql -u root -p mgyj_market_db < backend/database/esquema_actual.sql
 // Vuelve a generarlo (y súbelo a git) cada vez que agregues una migración.
 require("dotenv").config({ path: require("path").join(__dirname, "../.env") });
+require("../src/config/dbEnv");
 const fs = require("fs");
 const path = require("path");
 const mysql = require("mysql2/promise");

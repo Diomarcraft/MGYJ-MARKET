@@ -1,6 +1,7 @@
 # Salida a producción — MGYJ MARKET
 
-Guía paso a paso para publicar la tienda con clientes y dinero reales.
+Guía paso a paso para publicar la tienda con clientes y dinero reales en un **VPS propio**.
+¿Prefieres algo más simple, sin administrar un servidor? Usa **Railway**: ver [`HOSTING.md`](HOSTING.md).
 Marca cada casilla cuando la completes. Lo que **solo tú puedes hacer**
 (cuentas, contratos, firmas) está marcado con 👤.
 
