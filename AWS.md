@@ -304,6 +304,12 @@ Con las flechas del teclado ve a las líneas `WOMPI_…` y pega cada llave despu
 cd /srv/mgyj && sudo bash deploy/aws/actualizar.sh
 ```
 
+**Comprobar que las llaves quedaron bien copiadas** (no cobra nada):
+
+```bash
+cd /srv/mgyj/deploy/aws && sudo docker compose exec app node scripts/verificar-wompi.js
+```
+
 ### 9.3 · Avisos de pago
 
 En Wompi → **Desarrolladores** → **URL de eventos** escribe:
