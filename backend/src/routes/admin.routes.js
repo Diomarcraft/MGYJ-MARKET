@@ -7,6 +7,19 @@ router.use(requireAuth, requireRole("admin"), require("../controllers/twoFactor.
 // Cada cambio hecho desde el panel queda en el registro de auditoría.
 const audit = require("../services/audit.service");
 router.use(audit.auditAdmin);
+// Todas las ventas de la plataforma en CSV (contabilidad / DIAN).
+router.get("/sales/export.csv", asyncHandler(async (req, res) => {
+  const exp = require("../services/export.service");
+  const filtros = { desde: req.query.desde, hasta: req.query.hasta };
+  res.set({
+    "Content-Type": "text/csv; charset=utf-8",
+    "Content-Disposition": `attachment; filename="${exp.nombreArchivo("ventas-mgyj", filtros)}"`,
+    "Cache-Control": "no-store",
+  });
+  // Descarga con datos personales de compradores y vendedores: queda registrada.
+  await audit.registrar({ adminId: req.userId, accion: "Exportar ventas (CSV)", detalles: { desde: filtros.desde || null, hasta: filtros.hasta || null }, ip: req.ip });
+  res.send(await exp.csvAdmin(filtros));
+}));
 router.get("/audit", asyncHandler(async (req, res) => {
   res.json({ entries: await audit.listar({ limit: req.query.limit, before: req.query.before }) });
 }));

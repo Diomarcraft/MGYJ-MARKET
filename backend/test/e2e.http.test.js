@@ -800,6 +800,13 @@ test("API de punta a punta", { skip: db.SKIP, timeout: 180000 }, async (t) => {
     assert.strictEqual(Number(w2.a), Number(item.n) + 15000);
     const mov = await call("GET", "/wallet/movements", { token: vtk });
     assert.ok(mov.body.movements.some((m) => m.sale?.kind === "SHIPPING"));
+    // Exportar a Excel: la venta y el envío, cada uno en su línea.
+    const csvRes = await fetch(`${base}/sales/export.csv`, { headers: { Authorization: `Bearer ${vtk}`, "X-Forwarded-For": "10.14.0.9" } });
+    assert.match(csvRes.headers.get("content-disposition"), /attachment; filename="mis-ventas-mgyj_/);
+    const csv = await csvRes.text();
+    assert.ok(csv.includes("Parlante Bluetooth") && csv.includes("Envío del pedido;;;15000;0;0;15000"), csv.slice(0, 400));
+    const csvAjeno = await fetch(`${base}/admin/sales/export.csv`, { headers: { Authorization: `Bearer ${vtk}`, "X-Forwarded-For": "10.14.0.9" } });
+    assert.strictEqual(csvAjeno.status, 403, "un vendedor no descarga las ventas de todos");
     const ventas = await call("GET", "/sales/orders", { token: vtk });
     assert.strictEqual(ventas.body.orders.find((o) => Number(o.id) === Number(co.body.orderId)).shippingCharge, 15000);
   });

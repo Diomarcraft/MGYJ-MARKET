@@ -21,6 +21,18 @@ router.use(requireAuth, requireRole("vendedor", "admin"));
 
 router.get("/carriers", (req, res) => res.json({ carriers: CARRIERS }));
 
+// Exportar mis ventas a Excel (CSV): ?desde=AAAA-MM-DD&hasta=AAAA-MM-DD
+router.get("/export.csv", asyncHandler(async (req, res) => {
+  const exp = require("../services/export.service");
+  const filtros = { desde: req.query.desde, hasta: req.query.hasta };
+  res.set({
+    "Content-Type": "text/csv; charset=utf-8",
+    "Content-Disposition": `attachment; filename="${exp.nombreArchivo("mis-ventas-mgyj", filtros)}"`,
+    "Cache-Control": "no-store",
+  });
+  res.send(await exp.csvVendedor(req.userId, filtros));
+}));
+
 // Tarifas de envío del vendedor (ver shipping.service.js).
 const shippingService = require("../services/shipping.service");
 router.get("/shipping-settings", asyncHandler(async (req, res) => {
