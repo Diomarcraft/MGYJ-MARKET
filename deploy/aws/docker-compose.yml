@@ -1,0 +1,78 @@
+# MGYJ MARKET en un solo servidor (AWS Lightsail / EC2, o cualquier VPS):
+#   app   → la tienda (Node + frontend compilado), imagen del Dockerfile
+#   db    → MySQL 8.4 (datos en el volumen db_data)
+#   caddy → HTTPS automático (Let's Encrypt) delante de la tienda
+#
+# Lo instala y lo arranca deploy/aws/instalar.sh. Los secretos están en
+# deploy/aws/.env (lo crea el instalador; nunca se sube a git).
+name: mgyj
+
+services:
+  db:
+    image: mysql:8.4
+    restart: unless-stopped
+    environment:
+      MYSQL_DATABASE: mgyj_market_db
+      MYSQL_USER: mgyj_app
+      MYSQL_PASSWORD: ${DB_PASSWORD:?Falta DB_PASSWORD en deploy/aws/.env}
+      MYSQL_ROOT_PASSWORD: ${DB_ROOT_PASSWORD:?Falta DB_ROOT_PASSWORD en deploy/aws/.env}
+    command:
+      - --character-set-server=utf8mb4
+      - --collation-server=utf8mb4_unicode_ci
+      # Ajustes para servidores pequeños (1-2 GB de RAM).
+      - --innodb-buffer-pool-size=192M
+      - --performance-schema=OFF
+      - --max-connections=60
+    volumes:
+      - db_data:/var/lib/mysql
+    healthcheck:
+      test: ["CMD-SHELL", "mysqladmin ping -h 127.0.0.1 -uroot -p$$MYSQL_ROOT_PASSWORD --silent"]
+      interval: 5s
+      timeout: 5s
+      retries: 30
+
+  app:
+    build:
+      context: ../..
+      dockerfile: Dockerfile
+      args:
+        VITE_SENTRY_DSN: ${VITE_SENTRY_DSN:-}
+        VITE_PLAUSIBLE_DOMAIN: ${VITE_PLAUSIBLE_DOMAIN:-}
+    restart: unless-stopped
+    env_file: .env
+    environment:
+      NODE_ENV: production
+      PORT: "4000"
+      TRUST_PROXY: "1"
+      DB_HOST: db
+      DB_PORT: "3306"
+      DB_USER: mgyj_app
+      DB_NAME: mgyj_market_db
+      FRONTEND_URL: https://${DOMINIO:?Falta DOMINIO en deploy/aws/.env}
+      CORS_ORIGIN: https://${DOMINIO}
+    volumes:
+      - app_data:/data
+    depends_on:
+      db:
+        condition: service_healthy
+
+  caddy:
+    image: caddy:2
+    restart: unless-stopped
+    ports:
+      - "80:80"
+      - "443:443"
+    environment:
+      DOMINIO: ${DOMINIO}
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    depends_on:
+      - app
+
+volumes:
+  db_data:
+  app_data:
+  caddy_data:
+  caddy_config:

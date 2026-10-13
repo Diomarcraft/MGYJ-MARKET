@@ -1,0 +1,17 @@
+# HTTPS automático para la tienda. DOMINIO viene de deploy/aws/.env
+# (tu dominio, o mientras tanto <ip-con-guiones>.sslip.io).
+{$DOMINIO} {
+	# Comprimir todo menos el canal de tiempo real (SSE).
+	@comprimible not path /api/realtime/stream
+	encode @comprimible zstd gzip
+
+	# Fotos de productos (hasta 15 MB por petición).
+	request_body {
+		max_size 20MB
+	}
+
+	reverse_proxy app:4000 {
+		# El chat y los avisos en tiempo real se envían sin esperas.
+		flush_interval -1
+	}
+}

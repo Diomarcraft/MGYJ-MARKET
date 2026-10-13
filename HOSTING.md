@@ -11,6 +11,7 @@ que se une algo a `main` publica la nueva versión solo.
 - El proyecto ya trae todo lo que Railway necesita: `Dockerfile`, `railway.json` y un arranque que crea la base sola la
   primera vez (`backend/scripts/start-prod.js`).
 
+> **¿AWS?** Ver [`AWS.md`](AWS.md) (Lightsail, con instalador).
 > Otras opciones que también sirven con este mismo `Dockerfile`: **Render** (necesita una MySQL externa, por ejemplo
 > Aiven), **Fly.io**, **DigitalOcean App Platform** + MySQL administrada, o un **VPS** (ver `DEPLOY.md`).
 
