@@ -1,4 +1,4 @@
-import { NEGOCIO } from "../legal/negocio";
+import { NEGOCIO, dato } from "../legal/negocio";
 import { abrirPreferenciasCookies } from "./AvisoCookies";
 
 interface PiePaginaProps {
@@ -13,18 +13,18 @@ export function PiePagina({ onNavigate }: PiePaginaProps) {
       <div className="max-w-7xl mx-auto px-4 py-8 grid gap-6 sm:grid-cols-3">
         <div>
           <p className="font-semibold mb-2">{NEGOCIO.nombreComercial}</p>
-          <p className="text-sm text-white/85">{NEGOCIO.razonSocial}</p>
-          <p className="text-sm text-white/85">NIT {NEGOCIO.nit}</p>
-          <p className="text-sm text-white/85">{NEGOCIO.direccion}</p>
-          <p className="text-sm text-white/85">{NEGOCIO.ciudad}</p>
+          {dato("razonSocial") && <p className="text-sm text-white/85">{dato("razonSocial")}</p>}
+          {dato("nit") && <p className="text-sm text-white/85">NIT {dato("nit")}</p>}
+          {dato("direccion") && <p className="text-sm text-white/85">{dato("direccion")}</p>}
+          {dato("ciudad") && <p className="text-sm text-white/85">{dato("ciudad")}</p>}
         </div>
         <div>
           <p className="font-semibold mb-2">Contacto</p>
           <p className="text-sm text-white/85">
             <a href={`mailto:${NEGOCIO.correo}`} className="hover:underline">{NEGOCIO.correo}</a>
           </p>
-          <p className="text-sm text-white/85">{NEGOCIO.telefono}</p>
-          <p className="text-sm text-white/85">{NEGOCIO.horarioAtencion}</p>
+          {dato("telefono") && <p className="text-sm text-white/85">{dato("telefono")}</p>}
+          {dato("horarioAtencion") && <p className="text-sm text-white/85">{dato("horarioAtencion")}</p>}
           <p className="text-sm text-white/85 mt-2">
             Quejas y reclamos: desde "Mis compras" o al correo. También ante la{" "}
             <a href="https://www.sic.gov.co" target="_blank" rel="noopener noreferrer" className="underline">

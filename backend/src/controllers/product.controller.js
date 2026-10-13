@@ -205,6 +205,16 @@ const incrementViews = asyncHandler(async (req, res) => {
 
 // POST /:id/reviews { comment, rating (1-5) } — solo quien compró el
 // producto, una reseña por persona (si repite, se actualiza la suya).
+// GET /api/products/:id/review-eligibility — ¿puede esta persona opinar?
+// Así la pantalla solo muestra el formulario a quien compró el producto.
+const reviewEligibility = asyncHandler(async (req, res) => {
+  const owner = await productModel.getOwner(req.params.id);
+  if (!owner || owner.deleted) return res.status(404).json({ error: "Producto no encontrado." });
+  if (String(owner.sellerId) === String(req.userId)) return res.json({ canReview: false, reason: "OWN_PRODUCT" });
+  const bought = await productModel.hasPurchased(req.userId, req.params.id);
+  res.json({ canReview: bought, reason: bought ? null : "NOT_PURCHASED" });
+});
+
 const addReview = asyncHandler(async (req, res) => {
   const comment = parseText(req.body?.comment, { field: "el comentario", max: MAX_REVIEW });
   const rating = Number(req.body?.rating);
@@ -268,4 +278,4 @@ const deleteOwnReview = asyncHandler(async (req, res) => {
   res.json({ ok: true });
 });
 
-module.exports = { reportReview, deleteOwnReview, list, getOne, mine, bySeller, create, update, remove, incrementViews, addReview };
+module.exports = { reviewEligibility, reportReview, deleteOwnReview, list, getOne, mine, bySeller, create, update, remove, incrementViews, addReview };

@@ -24,4 +24,18 @@ export const NEGOCIO = {
 export const VERSION_DOCUMENTOS = "2026-10-05";
 export const FECHA_DOCUMENTOS = "5 de octubre de 2026";
 
-export const datosPendientes = Object.values(NEGOCIO).some((v) => v.startsWith("[Completar"));
+const pendiente = (v: string) => v.includes("[Completar");
+
+// El valor si ya está completo; null si sigue con "[Completar…]". Así a los
+// clientes nunca se les muestra un texto de relleno.
+export const dato = (campo: keyof typeof NEGOCIO): string | null => (pendiente(NEGOCIO[campo]) ? null : NEGOCIO[campo]);
+
+const NOMBRES: Partial<Record<keyof typeof NEGOCIO, string>> = {
+  razonSocial: "razón social", nit: "NIT o cédula", direccion: "dirección", ciudad: "ciudad",
+  telefono: "teléfono", horarioAtencion: "horario de atención",
+};
+// Lo que falta completar (lo ve solo el administrador).
+export const camposPendientes = (Object.keys(NEGOCIO) as (keyof typeof NEGOCIO)[])
+  .filter((k) => pendiente(NEGOCIO[k]))
+  .map((k) => NOMBRES[k] || k);
+export const datosPendientes = camposPendientes.length > 0;

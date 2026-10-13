@@ -1,5 +1,5 @@
 import { ANALITICA_ACTIVA } from "../../lib/analitica";
-import { NEGOCIO, FECHA_DOCUMENTOS } from "./negocio";
+import { NEGOCIO, FECHA_DOCUMENTOS, dato } from "./negocio";
 
 // ============================================================
 // Documentos legales de MGYJ MARKET. Describen lo que la plataforma
@@ -25,7 +25,12 @@ export interface DocumentoLegal {
 }
 
 const N = NEGOCIO;
-const responsable = `${N.razonSocial} (nombre comercial ${N.nombreComercial}), identificado con NIT ${N.nit}, con domicilio en ${N.direccion}, ${N.ciudad}. Correo: ${N.correo}. Teléfono: ${N.telefono}.`;
+// Solo con los datos ya completados (ver negocio.ts).
+const responsable = [
+  dato("razonSocial") ? `${dato("razonSocial")} (nombre comercial ${N.nombreComercial})` : N.nombreComercial,
+  dato("nit") && `identificado con NIT ${dato("nit")}`,
+  dato("direccion") && `con domicilio en ${dato("direccion")}${dato("ciudad") ? `, ${dato("ciudad")}` : ""}`,
+].filter(Boolean).join(", ") + `. Correo: ${N.correo}.${dato("telefono") ? ` Teléfono: ${dato("telefono")}.` : ""}`;
 
 export const DOCUMENTOS: DocumentoLegal[] = [
   {

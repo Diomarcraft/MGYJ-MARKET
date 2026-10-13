@@ -109,6 +109,16 @@ export function DetalleProducto({ onNavigate, productId, isVisitor }: DetallePro
   const [reviewComment, setReviewComment] = useState("");
   const [reviewError, setReviewError] = useState("");
   const [reviewSuccess, setReviewSuccess] = useState(false);
+  // ¿Compró este producto? Solo así puede opinar (lo decide el servidor).
+  const [puedeOpinar, setPuedeOpinar] = useState(false);
+  useEffect(() => {
+    if (!currentUser || isVisitor) { setPuedeOpinar(false); return; }
+    let cancel = false;
+    api.get<{ canReview: boolean }>(`/products/${productId}/review-eligibility`)
+      .then((r) => { if (!cancel) setPuedeOpinar(r.canReview); })
+      .catch(() => { if (!cancel) setPuedeOpinar(false); });
+    return () => { cancel = true; };
+  }, [currentUser?.id, productId, isVisitor]);
 
   const viewedRef = useRef(false);
   const { isFavorite, toggle: toggleFavorite, canUse: canFavorite } = useFavorites();
@@ -177,10 +187,10 @@ export function DetalleProducto({ onNavigate, productId, isVisitor }: DetallePro
     );
   }
 
-  const canReview =
-    currentUser &&
-    (currentUser.rol === "comprador" || currentUser.rol === "admin") &&
-    currentUser.id !== product.sellerId;
+  const canReview = !!currentUser && puedeOpinar && currentUser.id !== product.sellerId;
+  // Comprador que aún no ha comprado este producto: se le explica en vez de
+  // mostrarle un formulario que el servidor rechazaría.
+  const mostrarAvisoCompra = !!currentUser && !isVisitor && !puedeOpinar && currentUser.id !== product.sellerId && currentUser.rol !== "vendedor";
 
   const hasReviewed =
     currentUser &&
@@ -682,6 +692,12 @@ export function DetalleProducto({ onNavigate, productId, isVisitor }: DetallePro
           )}
 
           {/* Formulario de reseña */}
+          {mostrarAvisoCompra && (
+            <p className="mt-4 pt-4 border-t border-border text-sm text-muted-foreground">
+              Podrás dejar tu reseña cuando compres este producto.
+            </p>
+          )}
+
           {canReview && !hasReviewed && (
             <form onSubmit={handleSubmitReview} className="border-t border-border pt-6">
               <h4 className="text-foreground mb-4">Deja tu reseña</h4>

@@ -7,6 +7,7 @@ import { BarraPagina } from "./BarraPagina";
 import { AdminVerificaciones } from "./AdminVerificaciones";
 import { AdminDevoluciones } from "./AdminDevoluciones";
 import { AdminCupones } from "./AdminCupones";
+import { datosPendientes, camposPendientes } from "../legal/negocio";
 
 interface AdminProps {
   onNavigate: (view: string) => void;
@@ -352,6 +353,14 @@ export function Admin({ onNavigate }: AdminProps) {
           </div>
           <BarChart3 className="w-12 h-12 opacity-40" />
         </div>
+
+        {datosPendientes && (
+          <div role="alert" className="mb-6 p-4 rounded-2xl border border-amber-300 bg-amber-50 text-amber-900 text-sm">
+            <strong>Faltan datos del negocio:</strong> {camposPendientes.join(", ")}. La ley (Ley 1480, art. 50) exige mostrarlos
+            en la tienda; mientras tanto no se muestran a los clientes. Complétalos en{" "}
+            <code className="bg-amber-100 px-1 rounded">figma_frontend/src/app/legal/negocio.ts</code>.
+          </div>
+        )}
 
         {/* Tabs */}
         <div className="flex gap-2 mb-6 overflow-x-auto pb-2">

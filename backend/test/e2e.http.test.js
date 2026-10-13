@@ -479,6 +479,9 @@ test("API de punta a punta", { skip: db.SKIP, timeout: 180000 }, async (t) => {
     const buyerToken = (await login(buyer.email, buyer.password, "10.4.0.1")).body.token;
     const r = await call("POST", `/products/${ids["iPhone 15"]}/reviews`, { token: buyerToken, body: { comment: "Muy bueno", rating: 5 } });
     assert.strictEqual(r.status, 403);
+    const e = await call("GET", `/products/${ids["iPhone 15"]}/review-eligibility`, { token: buyerToken });
+    assert.deepStrictEqual(e.body, { canReview: false, reason: "NOT_PURCHASED" });
+    assert.strictEqual((await call("GET", `/products/${ids["iPhone 15"]}/review-eligibility`)).status, 401);
   });
 
   await t.test("compra → correos → vendedor despacha con guía → comprador lo ve", async () => {
@@ -781,6 +784,7 @@ test("API de punta a punta", { skip: db.SKIP, timeout: 180000 }, async (t) => {
       amount_in_cents: co.body.amountInCents, currency: "COP", payment_method_type: "CARD",
     }, "WEBHOOK"));
     const [sales] = await pool.query("SELECT sale_kind k, sale_gross_amount g, sale_commission_amount c, sale_net_amount n, sale_status s FROM seller_sales WHERE sale_order_id = ? ORDER BY sale_id", [co.body.orderId]);
+    assert.strictEqual((await call("GET", `/products/${pid}/review-eligibility`, { token: btk })).body.canReview, true, "quien pagó puede opinar");
     const ship = sales.find((x) => x.k === "SHIPPING");
     assert.ok(ship, "se abona el envío al vendedor");
     assert.strictEqual(Number(ship.n), 15000);

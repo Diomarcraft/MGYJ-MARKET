@@ -6,6 +6,7 @@ router.get("/", ctrl.list);
 router.get("/mine", requireAuth, ctrl.mine);
 router.get("/seller/:id", ctrl.bySeller);
 router.get("/:id(\\d+)", ctrl.getOne);
+router.get("/:id(\\d+)/review-eligibility", requireAuth, ctrl.reviewEligibility);
 router.post("/", requireAuth, ctrl.create);
 router.patch("/:id", requireAuth, ctrl.update);
 router.delete("/:id", requireAuth, ctrl.remove);
