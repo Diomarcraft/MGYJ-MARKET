@@ -55,7 +55,9 @@ async function optimizeFile(file, maxSide = 1600) {
   else if (ext === "png") pipe = pipe.png({ compressionLevel: 9, palette: !meta.hasAlpha });
   else pipe = pipe.webp({ quality: 80 });
   const out = await pipe.toBuffer();
-  if (!resized && !meta.exif && out.length >= input.length) return false;
+  // Sin cambio de tamaño ni metadatos, solo vale la pena si ahorra un 10%:
+  // así una foto ya optimizada no se recomprime (y pierde calidad) cada vez.
+  if (!resized && !meta.exif && out.length > input.length * 0.9) return false;
   const tmp = `${file}.${process.pid}.tmp`;
   await fs.promises.writeFile(tmp, out);
   await fs.promises.rename(tmp, file);
