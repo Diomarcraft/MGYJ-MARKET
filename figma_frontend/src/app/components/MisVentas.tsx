@@ -3,6 +3,7 @@ import { useEffect, useState } from "react";
 import { api, ApiError } from "../../lib/api";
 import { BarraPagina } from "./BarraPagina";
 import { TarifasEnvio } from "./TarifasEnvio";
+import { ExportarVentas } from "./ExportarVentas";
 
 interface MisVentasProps {
   onNavigate: (view: string) => void;
@@ -113,6 +114,12 @@ export function MisVentas({ onNavigate }: MisVentasProps) {
         </div>
 
         <TarifasEnvio />
+
+        <div className="bg-white rounded-2xl shadow-sm border border-border p-5 mb-6">
+          <h2 className="font-semibold text-foreground mb-1">Mis ventas en Excel</h2>
+          <p className="text-sm text-muted-foreground mb-3">Para tu contabilidad: cada venta y cada envío con comisión y neto.</p>
+          <ExportarVentas ruta="/sales/export.csv" />
+        </div>
 
         <div className="flex flex-wrap gap-2 mb-6" role="tablist" aria-label="Filtrar ventas">
           {TABS.map((t) => (

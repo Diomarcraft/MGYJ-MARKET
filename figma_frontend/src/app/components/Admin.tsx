@@ -8,6 +8,7 @@ import { AdminVerificaciones } from "./AdminVerificaciones";
 import { AdminDevoluciones } from "./AdminDevoluciones";
 import { AdminCupones } from "./AdminCupones";
 import { AdminRegistro } from "./AdminRegistro";
+import { ExportarVentas } from "./ExportarVentas";
 import { datosPendientes, camposPendientes } from "../legal/negocio";
 
 interface AdminProps {
@@ -636,9 +637,18 @@ export function Admin({ onNavigate }: AdminProps) {
           {/* FINANZAS */}
           {activeTab === "finanzas" && (
             <div className="p-8 space-y-8">
+              {/* Exportar para contabilidad */}
+              <div>
+                <h3 className="font-semibold text-foreground mb-1">Ventas para contabilidad</h3>
+                <p className="text-sm text-muted-foreground mb-3">
+                  Todas las ventas y envíos con vendedor, comisión y neto, en un archivo que abre Excel. La descarga queda en el registro.
+                </p>
+                <ExportarVentas ruta="/admin/sales/export.csv" />
+              </div>
+
               {/* Comisión */}
               <div>
-                <h3 className="font-semibold text-foreground mb-1">Comision de MGYJ MARKET por venta</h3>
+                <h3 className="font-semibold text-foreground mb-1">Comisión de MGYJ MARKET por venta</h3>
                 <p className="text-sm text-muted-foreground mb-4">
                   Se descuenta de cada venta nueva al aprobarse el pago. Las ventas ya registradas conservan el porcentaje con el que se liquidaron.
                 </p>
