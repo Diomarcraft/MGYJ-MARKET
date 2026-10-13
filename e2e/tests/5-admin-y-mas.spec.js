@@ -12,7 +12,7 @@ test("panel admin: todas las pestañas cargan y son accesibles", async ({ page }
   // Los datos del negocio sin completar solo se le avisan al admin.
   await expect(page.getByText("Faltan datos del negocio")).toBeVisible();
   await revisarAccesibilidad(page, "admin · usuarios");
-  for (const pestaña of ["Productos", "Estadísticas", "Finanzas y comisión", "Reclamos", "Cupones", "Devoluciones", "Verificaciones", "Reseñas", "Registro"]) {
+  for (const pestaña of ["Productos", "Estadísticas", "Finanzas y comisión", "Reclamos", "Cupones", "Retiros", "Devoluciones", "Verificaciones", "Reseñas", "Registro"]) {
     await page.getByRole("button", { name: new RegExp(`^${pestaña}`) }).click();
     await page.waitForTimeout(400);
     await revisarAccesibilidad(page, `admin · ${pestaña}`);
