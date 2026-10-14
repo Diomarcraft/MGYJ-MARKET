@@ -46,7 +46,7 @@ jobs:
       - name: Pruebas unitarias
         run: npm test
       - name: Pruebas contra MySQL (flujo de dinero, API de punta a punta)
-        run: npm run test:db
+        run: npm run test:db:ci
 
   frontend:
     name: Frontend (tipos + compilación)

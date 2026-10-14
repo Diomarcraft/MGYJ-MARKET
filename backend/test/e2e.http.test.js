@@ -1000,9 +1000,19 @@ test("API de punta a punta", { skip: db.SKIP, timeout: 180000 }, async (t) => {
     assert.ok(r.status < 400, JSON.stringify(r.body));
     // Una acción que falla no se registra.
     assert.strictEqual((await call("PATCH", "/admin/coupons/999999", { token: atk, body: { active: false } })).status, 404);
-    await new Promise((res) => setTimeout(res, 200)); // se guarda al terminar la respuesta
-    const { entries } = (await call("GET", "/admin/audit?limit=20", { token: atk })).body;
-    const mine = entries.filter((e) => e.adminId === String(admin.id));
+    // El registro se guarda DESPUÉS de enviar la respuesta: en un servidor de
+    // CI lento 200 ms fijos a veces no alcanzaban. Se consulta hasta que
+    // aparezca (máx. 5 s) y luego se da un margen para ver que no haya otro.
+    const leerMios = async () =>
+      (await call("GET", "/admin/audit?limit=20", { token: atk })).body.entries.filter((e) => e.adminId === String(admin.id));
+    let mine = [];
+    for (const limite = Date.now() + 5000; Date.now() < limite; ) {
+      mine = await leerMios();
+      if (mine.length > 0) break;
+      await new Promise((res) => setTimeout(res, 100));
+    }
+    await new Promise((res) => setTimeout(res, 300));
+    mine = await leerMios();
     assert.strictEqual(mine.length, 1);
     assert.strictEqual(mine[0].accion, "Cambiar rol de usuario");
     assert.strictEqual(mine[0].objetivo, String(target.id));
