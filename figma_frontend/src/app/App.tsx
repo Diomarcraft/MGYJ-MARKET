@@ -1,6 +1,18 @@
 import { useState, useEffect, useRef, useCallback, lazy, Suspense } from "react";
 import { viewToPath, pathToView, requiresAuth, viewTitle } from "./rutas";
-import { motion, AnimatePresence, MotionConfig } from "motion/react";
+import { motion, AnimatePresence, MotionConfig, MotionGlobalConfig } from "motion/react";
+
+// Con "reducir movimiento" activo, MotionConfig solo quita los movimientos
+// (transform), pero los desvanecidos (opacity) seguían corriendo: el texto
+// aparecía a medio tono un instante y era difícil de leer. Así todas las
+// animaciones saltan directo a su estado final.
+try {
+  if (window.matchMedia?.("(prefers-reduced-motion: reduce)").matches) {
+    MotionGlobalConfig.instantAnimations = true;
+  }
+} catch {
+  /* navegadores sin matchMedia: se dejan las animaciones normales */
+}
 import { Mail, Lock, Eye, EyeOff, User, Phone, ArrowLeft, Bell, MessageCircle, ShoppingBag, X, ShieldCheck } from "lucide-react";
 import { api } from "../lib/api";
 import { iniciarTiempoReal, detenerTiempoReal, alRecibir } from "../lib/tiempoReal";

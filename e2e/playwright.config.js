@@ -13,7 +13,8 @@ module.exports = defineConfig({
   fullyParallel: false,
   workers: 1, // los flujos comparten la base de prueba y van en orden
   retries: process.env.CI ? 1 : 0,
-  reporter: process.env.CI ? [["list"], ["html", { open: "never" }]] : [["list"]],
+  // "github": cada falla aparece también como anotación en el PR (sin abrir el registro).
+  reporter: process.env.CI ? [["list"], ["github"], ["html", { open: "never" }]] : [["list"]],
   globalSetup: require.resolve("./global-setup"),
   globalTeardown: require.resolve("./global-teardown"),
   use: {

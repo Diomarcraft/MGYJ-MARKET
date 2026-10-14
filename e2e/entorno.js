@@ -45,6 +45,9 @@ module.exports = {
       WOMPI_INTEGRITY_SECRET: "test_integrity_e2e",
       WOMPI_EVENTS_SECRET: "test_events_e2e",
       PAYOUT_MODE: "simulated",
+      // Las pruebas crean decenas de cuentas desde la misma IP; con los límites
+      // reales (10 registros por hora) chocaban con 429. En producción siguen activos.
+      RATE_LIMIT_DISABLED: "true",
       RECONCILE_INTERVAL_SECONDS: "0",
       UPLOADS_DIR: path.join(tmp, "uploads"),
       PRIVATE_UPLOADS_DIR: path.join(tmp, "private"),
