@@ -19,6 +19,7 @@ function check(env = process.env) {
   if (!env.WOMPI_EVENTS_SECRET) avisos.push("Falta WOMPI_EVENTS_SECRET: sin él no se pueden verificar los webhooks de Wompi.");
 
   if (!env.SMTP_HOST) avisos.push("SMTP no configurado: no saldrán correos (recuperar contraseña, compras, envíos).");
+  if (env.RATE_LIMIT_DISABLED === "true") graves.push("RATE_LIMIT_DISABLED=true apaga los límites contra fuerza bruta y registros masivos. Es solo para pruebas automáticas.");
   if (env.SHOW_REAL_ERRORS === "true") avisos.push("SHOW_REAL_ERRORS=true muestra detalles internos de errores. Quítalo.");
   if (env.ADMIN_REQUIRE_2FA !== "true") avisos.push("ADMIN_REQUIRE_2FA no está activo: recomendado exigir verificación en dos pasos a los administradores.");
   if (!env.TRUST_PROXY) avisos.push("TRUST_PROXY no definido: si usas Nginx/Caddy/balanceador, pon TRUST_PROXY=1 para que las IPs (límites de intentos) sean las reales.");
