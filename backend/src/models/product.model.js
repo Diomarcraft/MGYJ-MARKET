@@ -1,3 +1,4 @@
+const crypto = require("crypto");
 const pool = require("../config/database");
 const { categoryCodeToSlug } = require("../utils/categories");
 const { parseStoredSpecifications } = require("../utils/specifications");
@@ -215,7 +216,9 @@ async function findById(id) {
 }
 
 async function create({ sellerId, categoryId, name, description, price, stock = 1, images, specifications, location }) {
-  const code = `PROD-${Date.now()}`;
+  // Solo con la hora en milisegundos, dos productos publicados en el mismo
+  // milisegundo chocaban con la llave única (ER_DUP_ENTRY → error 500).
+  const code = `PROD-${Date.now()}-${crypto.randomBytes(3).toString("hex").toUpperCase()}`;
   
   // Si 'images' es un string (una sola imagen base64 directa), la metemos en un array para que sea compatible con tu JSON.parse
   let imagesValue = images;
