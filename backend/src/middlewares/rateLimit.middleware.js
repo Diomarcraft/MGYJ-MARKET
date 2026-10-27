@@ -41,7 +41,7 @@ const loginLimiter = limiter({
 
 const registerLimiter = limiter({
   windowMinutes: 60,
-  max: 10,
+  max: 20, // cada registro son 2 pasos (enviar código y confirmarlo)
   message: "Se crearon demasiadas cuentas desde esta conexión. Intenta más tarde.",
 });
 

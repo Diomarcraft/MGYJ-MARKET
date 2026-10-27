@@ -5,6 +5,7 @@ const limits = require("../middlewares/rateLimit.middleware");
 const twoFactor = require("../controllers/twoFactor.controller");
 
 router.post("/register", limits.registerLimiter, ctrl.register);
+router.post("/register/resend-code", limits.passwordRecoveryLimiter, ctrl.resendRegisterCode);
 router.post("/login", limits.loginLimiter, ctrl.login);
 router.post("/login/2fa", limits.passwordChangeLimiter, ctrl.loginSecondStep);
 router.post("/forgot-password", limits.passwordRecoveryLimiter, ctrl.forgotPassword);
@@ -31,6 +32,20 @@ router.put("/whatsapp", requireAuth, asyncHandler(async (req, res) => {
   }
   await whatsapp.setOptIn(req.userId, activo);
   res.json({ activo });
+}));
+
+// Categorías del perfil de vendedor: las que eligió y las de sus productos.
+const sellerCategories = require("../models/sellerCategory.model");
+router.get("/categories", requireAuth, asyncHandler(async (req, res) => {
+  res.json({
+    elegidas: await sellerCategories.listChosen(req.userId),
+    deProductos: await sellerCategories.listFromProducts(req.userId),
+    maximo: sellerCategories.MAX_CATEGORIAS,
+  });
+}));
+router.put("/categories", requireAuth, asyncHandler(async (req, res) => {
+  await sellerCategories.replaceChosen(req.userId, req.body?.categorias);
+  res.json({ elegidas: await sellerCategories.listChosen(req.userId) });
 }));
 
 // Verificación en dos pasos (app de autenticación).

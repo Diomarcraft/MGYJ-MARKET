@@ -15,6 +15,7 @@ const { resolveCity } = require("../utils/colombia");
 
 const passwordPolicy = require("../utils/passwordPolicy");
 const pool = require("../config/database");
+const registerCode = require("../services/registerCode.service");
 const RECOVERY_MINUTES = 60;
 
 // Hash bcrypt de relleno: si la cuenta no existe se compara igual contra
@@ -99,6 +100,28 @@ const register = asyncHandler(async (req, res) => {
   const names = fn || ln
     ? { firstName: String(fn || "").trim(), lastName: String(ln || "").trim() }
     : splitName(nombre);
+
+  // Confirmar el correo: con los datos ya validados, la primera vez se
+  // envía un código; la cuenta se crea cuando llega con el código correcto.
+  if (registerCode.required()) {
+    try {
+      if (!req.body.emailCode) {
+        await registerCode.send(cleanEmail, names.firstName);
+        return res.status(428).json({
+          error: `Te enviamos un código de 6 dígitos a ${cleanEmail}. Escríbelo para crear tu cuenta.`,
+          code: "EMAIL_CODE_REQUIRED",
+          minutes: registerCode.MINUTOS_VIGENCIA,
+        });
+      }
+      await registerCode.verify(cleanEmail, req.body.emailCode);
+    } catch (err) {
+      if (err instanceof registerCode.CodeError) {
+        return res.status(err.status).json({ error: err.message, code: err.code, fields: { emailCode: err.message } });
+      }
+      throw err;
+    }
+  }
+
   const passwordHash = await bcrypt.hash(password, 10);
   const company = rol === "vendedor" && !!isCompany;
   const place = resolveCity(req.body.departmentCode, req.body.cityCode);
@@ -365,6 +388,22 @@ function frontendBaseUrl(req) {
 }
 
 // POST /forgot-password { email } — responde igual exista o no la cuenta.
+// POST /register/resend-code { email, firstName } — vuelve a enviar el
+// código del registro (con espera mínima entre envíos).
+const resendRegisterCode = asyncHandler(async (req, res) => {
+  const email = String(req.body?.email || "").trim().toLowerCase();
+  if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return res.status(400).json({ error: "Escribe un correo válido." });
+  if (!registerCode.required()) return res.json({ ok: true, required: false });
+  if (await userModel.findByEmail(email)) return res.status(409).json({ error: "Ya existe una cuenta con ese correo." });
+  try {
+    await registerCode.send(email, String(req.body?.firstName || "").trim().slice(0, 60));
+  } catch (err) {
+    if (err instanceof registerCode.CodeError) return res.status(err.status).json({ error: err.message, code: err.code });
+    throw err;
+  }
+  res.json({ ok: true, minutes: registerCode.MINUTOS_VIGENCIA });
+});
+
 const forgotPassword = asyncHandler(async (req, res) => {
   const email = String(req.body?.email || "").trim().toLowerCase();
   const row = email ? await userModel.findByEmail(email) : null;
@@ -429,4 +468,4 @@ const resetPassword = asyncHandler(async (req, res) => {
 });
 
 module.exports = {
-  loginSecondStep, verifyPassword, register, login, me, updateMe, changePassword, deleteAccount, forgotPassword, validateResetToken, resetPassword };
+  loginSecondStep, verifyPassword, register, resendRegisterCode, login, me, updateMe, changePassword, deleteAccount, forgotPassword, validateResetToken, resetPassword };

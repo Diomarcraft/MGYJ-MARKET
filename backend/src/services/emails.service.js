@@ -143,6 +143,16 @@ function passwordReset({ to, name, link: resetLink, minutes }) {
   }));
 }
 
+// ── Registro: código para confirmar el correo ────────────────
+function registerCode({ to, name, code, minutes }) {
+  return send(to, `${code} es tu código de MGYJ MARKET`, layout({
+    greeting: `Hola${name ? " " + name : ""}:`,
+    intro: "Para terminar de crear tu cuenta en MGYJ MARKET, escribe este código en el formulario de registro.",
+    blocks: [{ table: [["Tu código", code]] }, `El código vence en ${minutes} minutos.`],
+    footer: "Si no estás creando una cuenta en MGYJ MARKET, ignora este correo.",
+  }));
+}
+
 // ── Vendedor: resultado de la verificación de identidad ──────
 function verificationResult({ to, name, approved, note }) {
   const url = link("/billetera");
@@ -184,4 +194,4 @@ function refundDone({ to, name, orderId, amount, reference }) {
   }));
 }
 
-module.exports = { layout, purchaseConfirmed, saleNotice, orderShipped, deliveryConfirmed, passwordReset, verificationResult, orderCancelledBuyer, orderCancelledSeller, refundDone };
+module.exports = { layout, purchaseConfirmed, saleNotice, orderShipped, deliveryConfirmed, passwordReset, registerCode, verificationResult, orderCancelledBuyer, orderCancelledSeller, refundDone };

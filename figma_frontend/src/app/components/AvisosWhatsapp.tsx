@@ -32,7 +32,7 @@ export function AvisosWhatsapp() {
         <MessageCircle className="w-5 h-5 text-[#25D366]" aria-hidden="true" /> Avisos por WhatsApp
       </h3>
       <p className="text-sm text-muted-foreground mb-4">
-        Te escribimos a tu celular solo cuando algo importante pasa: una venta, una pregunta en tu producto, el envío de tu
+        Te escribimos a tu celular solo cuando algo importante pasa: una venta, el envío de tu
         pedido, una cancelación o tu verificación. Nunca publicidad. Puedes desactivarlo cuando quieras.
       </p>
       <label className="flex items-center gap-3 cursor-pointer w-fit">

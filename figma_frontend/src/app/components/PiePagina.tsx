@@ -1,5 +1,6 @@
 import { NEGOCIO, dato } from "../legal/negocio";
 import { abrirPreferenciasCookies } from "./AvisoCookies";
+import mgyjLogo from "@/imports/logo-mgyj.png";
 
 interface PiePaginaProps {
   onNavigate: (view: string) => void;
@@ -12,6 +13,9 @@ export function PiePagina({ onNavigate }: PiePaginaProps) {
     <footer className="mt-12 bg-gradient-to-r from-[#1a2e5a] to-[#2d7a3a] text-white">
       <div className="max-w-7xl mx-auto px-4 py-8 grid gap-6 sm:grid-cols-3">
         <div>
+          <div className="inline-block bg-white rounded-xl px-3 py-2 mb-3 shadow-sm">
+            <img src={mgyjLogo} alt={NEGOCIO.nombreComercial} className="h-14 w-auto" />
+          </div>
           <p className="font-semibold mb-2">{NEGOCIO.nombreComercial}</p>
           {dato("razonSocial") && <p className="text-sm text-white/85">{dato("razonSocial")}</p>}
           {dato("nit") && <p className="text-sm text-white/85">NIT {dato("nit")}</p>}

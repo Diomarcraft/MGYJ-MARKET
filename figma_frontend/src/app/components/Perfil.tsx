@@ -7,6 +7,7 @@ import { useColombia } from "../data/colombia";
 import { optimizarImagen } from "../../lib/imagenes";
 import { DosPasos } from "./DosPasos";
 import { AvisosWhatsapp } from "./AvisosWhatsapp";
+import { CategoriasVendedor } from "./CategoriasVendedor";
 import { BarraPagina } from "./BarraPagina";
 import { RequisitosContrasena, cumpleRequisitos } from "./RequisitosContrasena";
 
@@ -632,6 +633,8 @@ export function Perfil({ onNavigate, userRole }: PerfilProps) {
           </motion.button>
           )}
         </motion.div>
+
+        {userRole === "vendedor" && <CategoriasVendedor />}
 
         <AvisosWhatsapp />
 

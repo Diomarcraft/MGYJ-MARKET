@@ -33,6 +33,8 @@ export interface RegisterResult {
   ok: boolean;
   error?: string;
   fields?: Record<string, string>;
+  /** p. ej. EMAIL_CODE_REQUIRED: se envió un código al correo. */
+  code?: string;
 }
 
 export interface RegisterInput {
@@ -57,6 +59,7 @@ export interface RegisterInput {
   companyName?: string;
   companyRut?: string;
   acceptTerms: boolean; // consentimiento explícito (casilla del registro)
+  emailCode?: string; // código que llegó al correo
 }
 
 interface UserContextType {
@@ -178,13 +181,14 @@ export function UserProvider({ children }: { children: ReactNode }) {
         companyName: user.companyName || null,
         companyRut: user.companyRut || null,
         acceptTerms: user.acceptTerms === true,
+        emailCode: user.emailCode || undefined,
       });
       setToken(token);
       setCurrentUser(created);
       return { ok: true };
     } catch (err) {
       console.error("register error:", err instanceof ApiError ? err.message : err);
-      if (err instanceof ApiError) return { ok: false, error: err.message, fields: err.fields };
+      if (err instanceof ApiError) return { ok: false, error: err.message, fields: err.fields, code: err.code };
       return { ok: false, error: "No hay conexión con el servidor." };
     }
   };

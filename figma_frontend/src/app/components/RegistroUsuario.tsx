@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { motion, AnimatePresence } from "motion/react";
-import { Building2, Check, Eye, EyeOff, ShoppingBag, Store } from "lucide-react";
-import { api } from "../../lib/api";
+import { Building2, Check, Eye, EyeOff, MailCheck, ShoppingBag, Store } from "lucide-react";
+import { api, ApiError } from "../../lib/api";
 import { useUser } from "../context/UserContext";
 import { Input } from "./ui/input";
 import { Label } from "./ui/label";
@@ -152,6 +152,12 @@ export function RegistroUsuario({ onSuccess }: Props) {
   const [showPassword, setShowPassword] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [step, setStep] = useState(0);
+  // Confirmación del correo: el servidor envía un código antes de crear la cuenta.
+  const [codePending, setCodePending] = useState(false);
+  const [emailCode, setEmailCode] = useState("");
+  const [codeInfo, setCodeInfo] = useState("");
+  const [resending, setResending] = useState(false);
+  const focusCode = () => formRef.current?.querySelector<HTMLInputElement>("#reg-emailCode")?.focus();
   const formRef = useRef<HTMLFormElement>(null);
 
   const isOtherGender = catalogs?.genders.find((g) => g.id === form.genderId)?.code === "OTHER";
@@ -169,6 +175,7 @@ export function RegistroUsuario({ onSuccess }: Props) {
 
   const set = <K extends keyof FormState>(key: K, value: FormState[K]) => {
     setForm((prev) => ({ ...prev, [key]: value }));
+    if (key === "email") { setCodePending(false); setEmailCode(""); setCodeInfo(""); }
     if (errors[key as string]) setErrors((prev) => { const { [key as string]: _, ...rest } = prev; return rest; });
   };
 
@@ -212,6 +219,12 @@ export function RegistroUsuario({ onSuccess }: Props) {
       return;
     }
 
+    if (codePending && !/^\d{6}$/.test(emailCode.trim())) {
+      setErrors({ emailCode: "Escribe los 6 dígitos que te llegaron al correo." });
+      setTimeout(() => focusCode(), 0);
+      return;
+    }
+
     setSubmitting(true);
     const company = form.rol === "vendedor" && form.isCompany;
     const result = await register({
@@ -235,8 +248,25 @@ export function RegistroUsuario({ onSuccess }: Props) {
       companyName: company ? form.companyName.trim() : "",
       companyRut: company ? form.companyRut.trim() : "",
       acceptTerms: form.acceptTerms,
+      emailCode: codePending ? emailCode.trim() : undefined,
     });
     setSubmitting(false);
+
+    // Datos válidos: el servidor envió un código al correo.
+    if (result.code === "EMAIL_CODE_REQUIRED") {
+      setCodePending(true);
+      setEmailCode("");
+      setErrors({});
+      setCodeInfo(result.error || "Te enviamos un código a tu correo.");
+      setTimeout(() => focusCode(), 50);
+      return;
+    }
+    if (result.fields?.emailCode) {
+      setCodePending(true);
+      setErrors({ emailCode: result.fields.emailCode });
+      setTimeout(() => focusCode(), 0);
+      return;
+    }
 
     if (result.ok) {
       onSuccess(company ? form.companyName.trim() : form.firstName.trim());
@@ -248,6 +278,20 @@ export function RegistroUsuario({ onSuccess }: Props) {
     const firstServer = FIELD_ORDER.find((k) => serverErrors[k]);
     if (firstServer) setStep(stepOf(firstServer));
     setTimeout(() => focusFirstError(serverErrors), 0);
+  };
+
+  const resendCode = async () => {
+    setResending(true);
+    setErrors({});
+    try {
+      await api.post("/auth/register/resend-code", { email: form.email.trim(), firstName: form.firstName.trim() });
+      setEmailCode("");
+      setCodeInfo(`Te enviamos un código nuevo a ${form.email.trim()}.`);
+    } catch (e) {
+      setErrors({ emailCode: e instanceof ApiError ? e.message : "No se pudo reenviar el código." });
+    }
+    setResending(false);
+    focusCode();
   };
 
   const ready = !!catalogs;
@@ -435,7 +479,32 @@ export function RegistroUsuario({ onSuccess }: Props) {
       )}
 
       {/* ── Paso 3: acceso, rol y términos ───────────────── */}
-      {step === 2 && (<>
+      {/* ── Confirmar correo ─────────────────────────────── */}
+      {step === 2 && codePending && (
+        <section className="space-y-4 rounded-xl border border-[#2d7a3a]/30 bg-[#2d7a3a]/5 p-5" aria-labelledby="reg-code-title">
+          <h3 id="reg-code-title" className="flex items-center gap-2 text-foreground">
+            <MailCheck className="w-5 h-5 text-[#2d7a3a]" aria-hidden="true" /> Confirma tu correo
+          </h3>
+          <p className="text-sm text-muted-foreground">{codeInfo} Revisa también la carpeta de spam.</p>
+          <Field id="reg-emailCode" label="Código de 6 dígitos" required error={err("emailCode")}>
+            <Input id="reg-emailCode" inputMode="numeric" autoComplete="one-time-code" maxLength={6}
+              value={emailCode} placeholder="000000"
+              onChange={(e) => { setEmailCode(e.target.value.replace(/\D/g, "").slice(0, 6)); if (errors.emailCode) setErrors({}); }}
+              className={`${inputCls} tracking-[0.5em] text-lg font-semibold`} {...aria("emailCode")} />
+          </Field>
+          <div className="flex flex-wrap gap-4 text-sm">
+            <button type="button" onClick={resendCode} disabled={resending} className="text-[#1a2e5a] underline-offset-2 hover:underline disabled:opacity-50">
+              {resending ? "Enviando…" : "Reenviar código"}
+            </button>
+            <button type="button" onClick={() => { setCodePending(false); setErrors({}); setMessage(""); setStep(0); setTimeout(() => formRef.current?.querySelector<HTMLElement>("#reg-email")?.focus(), 0); }}
+              className="text-muted-foreground underline-offset-2 hover:underline">
+              Cambiar el correo
+            </button>
+          </div>
+        </section>
+      )}
+
+      {step === 2 && !codePending && (<>
       {/* ── Acceso al sistema ────────────────────────────── */}
       <Section title="Acceso al sistema">
         <div className="grid grid-cols-1 gap-4">
@@ -593,7 +662,7 @@ export function RegistroUsuario({ onSuccess }: Props) {
         <p role="status" aria-live="polite" className="text-sm text-destructive">{message}</p>
         <div className="flex flex-wrap items-center justify-between gap-3">
           {step > 0 ? (
-            <Button type="button" variant="outline" className="h-11 rounded-lg px-5" onClick={() => { setMessage(""); setErrors({}); setStep((p) => p - 1); }}>
+            <Button type="button" variant="outline" className="h-11 rounded-lg px-5" onClick={() => { setMessage(""); setErrors({}); if (codePending) { setCodePending(false); return; } setStep((p) => p - 1); }}>
               Atrás
             </Button>
           ) : <span />}
@@ -611,6 +680,8 @@ export function RegistroUsuario({ onSuccess }: Props) {
                 />
               ) : step < STEPS.length - 1 ? (
                 "Siguiente"
+              ) : codePending ? (
+                "Confirmar y crear cuenta"
               ) : (
                 "Crear mi cuenta"
               )}
