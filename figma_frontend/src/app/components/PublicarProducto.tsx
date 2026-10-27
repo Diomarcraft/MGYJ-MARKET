@@ -1,4 +1,5 @@
 import { motion } from "motion/react";
+import { CamposPaquete, paqueteVacio, paqueteDesde, paquetePayload, type PaqueteForm } from "./CamposPaquete";
 import { ArrowLeft, Upload, X } from "lucide-react";
 import { useState, useEffect } from "react";
 import { useProducts } from "../context/ProductContext";
@@ -38,6 +39,7 @@ export function PublicarProducto({ onNavigate }: PublicarProductoProps) {
   const [variantes, setVariantes] = useState<VariantesForm>(variantesVacias);
   const [categoriaCode, setCategoriaCode] = useState("");
   const [categorias, setCategorias] = useState<CategoriaDB[]>([]);
+  const [paquete, setPaquete] = useState<PaqueteForm>(() => paqueteVacio());
   const [ubicacion, setUbicacion] = useState("");
   // Declaración obligatoria del vendedor (derechos de autor y veracidad).
   const [declaracion, setDeclaracion] = useState(false);
@@ -106,6 +108,12 @@ export function PublicarProducto({ onNavigate }: PublicarProductoProps) {
       return;
     }
 
+    const paquetePayloadValue = paquetePayload(paquete);
+    if (typeof paquetePayloadValue === "string") {
+      setError(paquetePayloadValue);
+      return;
+    }
+
     setIsLoading(true);
     const sellerName = currentUser?.nombre ?? "Vendedor";
     const sellerId = currentUser?.id ?? "";
@@ -127,6 +135,7 @@ export function PublicarProducto({ onNavigate }: PublicarProductoProps) {
         contentDeclaration: declaracion,
         variants: variantesPayload(variantes),
         location: ubicacion.trim() || "Colombia",
+        paquete: paquetePayloadValue,
         published: new Date().toLocaleDateString("es-CO", { year: "numeric", month: "long", day: "numeric" }),
         estado: "activo",
         sellerInfo: { name: sellerName, avatar: "", isCompany: false, companyName: "" },
@@ -274,6 +283,8 @@ export function PublicarProducto({ onNavigate }: PublicarProductoProps) {
               />
             </div>
           </div>
+
+          <CamposPaquete value={paquete} onChange={setPaquete} />
 
           <div>
             <label htmlFor="descripcion" className="block text-foreground mb-2 text-sm font-medium">

@@ -24,6 +24,28 @@ function badRequest(message) {
   return err;
 }
 
+// Paquete para cotizar el envío: peso (kg) y medidas (cm). Opcional; si
+// se manda, van los cuatro. null = sin datos (se usa un paquete estándar).
+function parsePackage(raw) {
+  if (raw === undefined) return undefined;
+  if (raw === null) return null;
+  const vals = [raw.weightKg, raw.lengthCm, raw.widthCm, raw.heightCm];
+  if (vals.every((v) => v === undefined || v === null || v === "")) return null;
+  const weightKg = Number(raw.weightKg);
+  if (!Number.isFinite(weightKg) || weightKg < 0.01 || weightKg > 150) throw badRequest("Peso del paquete: entre 0,01 y 150 kg.");
+  const dim = (v, label) => {
+    const n = Number(v);
+    if (!Number.isInteger(n) || n < 1 || n > 300) throw badRequest(`${label} del paquete: un número entero entre 1 y 300 cm.`);
+    return n;
+  };
+  return {
+    weightKg: Math.round(weightKg * 100) / 100,
+    lengthCm: dim(raw.lengthCm, "Largo"),
+    widthCm: dim(raw.widthCm, "Ancho"),
+    heightCm: dim(raw.heightCm, "Alto"),
+  };
+}
+
 // Precio en pesos: número mayor que cero (nada de 0, negativos ni texto).
 function parsePrice(value) {
   const n = typeof value === "string" && value.trim() !== "" ? Number(value) : value;
@@ -104,6 +126,8 @@ const create = asyncHandler(async (req, res) => {
     ? cleanVariants.items.reduce((s, v) => s + v.stock, 0)
     : parseStock(stock === undefined ? 1 : stock, { min: 1 });
 
+  const paquete = parsePackage(req.body.paquete);
+
   // Las imágenes se guardan como archivos; en MySQL solo queda la ruta.
   const storedImages = imageStore.storeImages(images);
   if (storedImages.length === 0) return res.status(400).json({ error: "Agrega al menos una imagen del producto." });
@@ -121,6 +145,7 @@ const create = asyncHandler(async (req, res) => {
       specifications: cleanSpecs,
       location: cleanLocation,
     });
+    if (paquete) await productModel.update(id, { paquete });
   } catch (err) {
     imageStore.deleteUnused(storedImages, []); // no dejar archivos huérfanos
     throw err;
@@ -176,6 +201,7 @@ const update = asyncHandler(async (req, res) => {
     // eliminar o agregar especificaciones (siempre máximo 10).
     updates.specifications = sanitizeSpecifications(updates.specifications);
   }
+  if (updates.paquete !== undefined) updates.paquete = parsePackage(updates.paquete);
   if (updates.stock !== undefined) {
     // Al editar se permite 0 (agotado / sin unidades por ahora).
     updates.stock = parseStock(updates.stock, { min: 0 });

@@ -64,7 +64,8 @@ const createCheckout = asyncHandler(async (req, res) => {
   // Precio y vendedor se toman de `products` en este momento, no de lo
   // que haya guardado el navegador en el carrito.
   const [rows] = await pool.query(
-    `SELECT prod_id, prod_price, prod_seller_id, prod_name, prod_stock, prod_is_active, prod_deleted_at
+    `SELECT prod_id, prod_price, prod_seller_id, prod_name, prod_stock, prod_is_active, prod_deleted_at,
+            prod_weight_kg, prod_length_cm, prod_width_cm, prod_height_cm
      FROM products WHERE prod_id IN (?)`,
     [cartItems.map((it) => it.id)]
   );
@@ -91,12 +92,18 @@ const createCheckout = asyncHandler(async (req, res) => {
     items.push({
       id: p.prod_id, name: p.prod_name, sellerId: p.prod_seller_id, quantity: qty, price: Math.round(Number(p.prod_price)),
       variantId: it.variantId || null, variantLabel: it.variantLabel || null,
+      weightKg: p.prod_weight_kg, lengthCm: p.prod_length_cm, widthCm: p.prod_width_cm, heightCm: p.prod_height_cm,
     });
   }
 
   const subtotal = items.reduce((sum, it) => sum + it.price * it.quantity, 0);
   // Envío de cada vendedor según su tarifa y el municipio del comprador.
-  const shippingQuote = await shippingService.quote(items, cityCode);
+  // Con Envia.com: la transportadora que eligió el comprador (se vuelve a
+  // cotizar aquí; el precio nunca sale del navegador).
+  const shippingQuote = await shippingService.quote(items, cityCode, undefined, {
+    choices: req.body.shippingChoices,
+    destination: { name: "Comprador MGYJ MARKET", phone, street: address },
+  });
   const shipping = shippingQuote.total;
   const isCod = paymentMethod === "contraentrega";
   // Cupón (lo asume la plataforma; solo pagos en línea).
@@ -397,16 +404,22 @@ const shippingQuote = asyncHandler(async (req, res) => {
   if (cartItems.length === 0) return res.json({ total: 0, bySeller: [] });
   const [rows] = await pool.query(
     `SELECT p.prod_id, p.prod_price, p.prod_seller_id, CONCAT(u.user_first_name, ' ', u.user_last_name) AS seller_name,
-            u.user_is_company, u.user_company_name
+            u.user_is_company, u.user_company_name, p.prod_weight_kg, p.prod_length_cm, p.prod_width_cm, p.prod_height_cm
      FROM products p JOIN users u ON u.user_id = p.prod_seller_id WHERE p.prod_id IN (?)`,
     [cartItems.map((it) => it.id)]
   );
   const byId = new Map(rows.map((r) => [Number(r.prod_id), r]));
   const items = cartItems
     .filter((it) => byId.has(Number(it.id)))
-    .map((it) => ({ sellerId: byId.get(Number(it.id)).prod_seller_id, price: Number(byId.get(Number(it.id)).prod_price), quantity: Number(it.quantity) }));
+    .map((it) => {
+      const p = byId.get(Number(it.id));
+      return {
+        sellerId: p.prod_seller_id, price: Number(p.prod_price), quantity: Number(it.quantity),
+        weightKg: p.prod_weight_kg, lengthCm: p.prod_length_cm, widthCm: p.prod_width_cm, heightCm: p.prod_height_cm,
+      };
+    });
   const cityCode = /^\d{5}$/.test(String(req.body?.cityCode || "")) ? String(req.body.cityCode) : null;
-  const quote = await shippingService.quote(items, cityCode);
+  const quote = await shippingService.quote(items, cityCode, undefined, { choices: req.body?.choices });
   const names = new Map(rows.map((r) => [String(r.prod_seller_id), r.user_is_company && r.user_company_name ? r.user_company_name : r.seller_name]));
   res.json({ total: quote.total, bySeller: quote.bySeller.map((b) => ({ ...b, sellerName: names.get(String(b.sellerId)) || "Vendedor" })) });
 });

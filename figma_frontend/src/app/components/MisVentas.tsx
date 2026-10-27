@@ -24,6 +24,7 @@ interface Venta {
   items: { productId: number; name: string; quantity: number; unitPrice: number }[];
   total: number;
   shippingCharge?: number;
+  carrierChosen?: { carrier: string; service: string | null; days: string | null } | null;
   claimOpen: boolean;
   shipment: { carrier: string; trackingNumber: string; note: string; shippedAt: string } | null;
 }
@@ -249,7 +250,12 @@ export function MisVentas({ onNavigate }: MisVentasProps) {
                   </form>
                 ) : activa(v) && (
                   <div className="flex flex-wrap items-center justify-between gap-3 border-t border-border pt-3">
-                    <p className="text-sm">Tu parte: <strong>{cop(v.total)}</strong>{!!v.shippingCharge && <span className="text-muted-foreground"> + envío {cop(v.shippingCharge)}</span>}</p>
+                    <div>
+                      <p className="text-sm">Tu parte: <strong>{cop(v.total)}</strong>{!!v.shippingCharge && <span className="text-muted-foreground"> + envío {cop(v.shippingCharge)}</span>}</p>
+                      {v.carrierChosen && (
+                        <p className="text-xs text-[#1a2e5a] mt-0.5">El comprador eligió <strong>{v.carrierChosen.carrier}</strong>{v.carrierChosen.days ? ` (${v.carrierChosen.days})` : ""}: despacha con esa transportadora.</p>
+                      )}
+                    </div>
                     <div className="flex gap-2">
                       <button
                         onClick={() => onNavigate("mensajes")}

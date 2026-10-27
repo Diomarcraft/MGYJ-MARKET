@@ -1082,6 +1082,85 @@ test("API de punta a punta", { skip: db.SKIP, timeout: 180000 }, async (t) => {
     assert.strictEqual((await call("GET", `/users/${seller.id}/categories`)).body.origen, "productos");
   });
 
+  await t.test("envío con transportadoras (Envia.com): opciones, elección del comprador y respaldo", async () => {
+    const envia = require("../src/services/envia.service");
+    const v = await mkUser("cotizador", "vendedor", "ClaveCotiza123");
+    await pool.query("UPDATE users SET user_city_dane_code = '54001', user_address = 'Av 32 #16-26' WHERE user_id = ?", [v.id]);
+    const pid = await productModel.create({ sellerId: v.id, categoryId: catId("ELEC"), name: "Bafle grande", description: "x", price: 200000, stock: 10, images: [], specifications: [] });
+    const vtk = (await login(v.email, v.password, "10.31.0.1")).body.token;
+    const btk = (await login(buyer.email, buyer.password, "10.31.0.2")).body.token;
+
+    // Peso y medidas del paquete: validados y guardados.
+    assert.strictEqual((await call("PATCH", `/products/${pid}`, { token: vtk, body: { paquete: { weightKg: 2.5, lengthCm: 40 } } })).status, 400);
+    assert.strictEqual((await call("PATCH", `/products/${pid}`, { token: vtk, body: { paquete: { weightKg: 2.5, lengthCm: 40, widthCm: 30, heightCm: 25 } } })).status, 200);
+    assert.deepStrictEqual((await call("GET", `/products/${pid}`)).body.product.paquete, { weightKg: 2.5, lengthCm: 40, widthCm: 30, heightCm: 25 });
+
+    for (const it of (await call("GET", "/cart", { token: btk })).body.items || []) await call("DELETE", `/cart/items/${it.id}`, { token: btk });
+    assert.strictEqual((await call("PUT", "/cart/items", { token: btk, body: { productId: pid, quantity: 1 } })).status, 200);
+
+    // Envia.com simulado: TCC $14.000 y Coordinadora $21.000.
+    const realFetch = globalThis.fetch;
+    const pedidos = [];
+    let enviaCaida = false;
+    globalThis.fetch = async (url, init) => {
+      if (!String(url).includes("envia.com")) return realFetch(url, init);
+      if (enviaCaida) throw new Error("Envia no responde");
+      const body = JSON.parse(init.body);
+      pedidos.push(body);
+      const tarifas = {
+        tcc: [{ carrier: "tcc", service: "mensajeria", serviceDescription: "Mensajería", totalPrice: "14000", currency: "COP", deliveryEstimate: "1-2 días" }],
+        coordinadora: [{ carrier: "coordinadora", service: "ground", serviceDescription: "Terrestre", totalPrice: 21000, currency: "COP", deliveryEstimate: "2-3 días" }],
+      }[body.shipment.carrier];
+      return new Response(JSON.stringify(tarifas ? { meta: "rate", data: tarifas } : { meta: "error" }), { status: tarifas ? 200 : 400, headers: { "Content-Type": "application/json" } });
+    };
+    Object.assign(process.env, { ENVIA_API_KEY: "llave-sandbox-prueba", ENVIA_ENV: "sandbox", ENVIA_CARRIERS: "tcc,coordinadora" });
+    envia._cache.clear();
+    try {
+      const q = async (choices) => (await call("POST", "/payments/shipping-quote", { token: btk, body: { cityCode: "11001", choices } })).body;
+      const auto = await q();
+      assert.strictEqual(auto.bySeller[0].rule, "CARRIER");
+      assert.deepStrictEqual(auto.bySeller[0].options.map((o) => o.carrierName), ["TCC", "Coordinadora"]);
+      assert.strictEqual(auto.total, 14000, "por defecto, la más barata");
+      assert.strictEqual(pedidos[0].origin.city, "54001000");
+      assert.strictEqual(pedidos[0].destination.state, "DC");
+      assert.strictEqual(pedidos[0].packages[0].weight, 2.5, "usa el peso del producto");
+      const coord = auto.bySeller[0].options.find((o) => o.carrier === "coordinadora").id;
+      assert.strictEqual((await q({ [v.id]: coord })).total, 21000);
+
+      // El comprador elige Coordinadora: el precio sale de la cotización del servidor.
+      const co = await call("POST", "/payments/checkout", { token: btk, body: {
+        address: "Calle 10 # 5-20", departmentCode: "11", cityCode: "11001", phone: "3001234567", paymentMethod: "online",
+        shippingChoices: { [v.id]: coord },
+      } });
+      assert.strictEqual(co.status, 201, JSON.stringify(co.body));
+      assert.strictEqual(co.body.shipping, 21000);
+      assert.strictEqual(co.body.total, 221000);
+      const [[cargo]] = await pool.query("SELECT osc_amount, osc_rule, osc_carrier FROM order_shipping_charges WHERE osc_order_id = ?", [co.body.orderId]);
+      assert.deepStrictEqual([Number(cargo.osc_amount), cargo.osc_rule, cargo.osc_carrier], [21000, "CARRIER", "coordinadora"]);
+      const payments = require("../src/services/payment.service");
+      await payments.processWompiTransaction({
+        id: `tx-${co.body.reference}`, reference: co.body.reference, status: "APPROVED",
+        amount_in_cents: co.body.amountInCents, currency: "COP", payment_method_type: "CARD",
+      }, "WEBHOOK");
+      const venta = (await call("GET", "/sales/orders", { token: vtk })).body.orders.find((o) => o.id === co.body.orderId);
+      assert.strictEqual(venta.carrierChosen.carrier, "Coordinadora", "el vendedor ve con qué transportadora despachar");
+
+      // Una elección inventada no cambia el precio: se usa la más barata.
+      assert.strictEqual((await q({ [v.id]: "gratis:0" })).total, 14000);
+
+      // Si Envia no responde, rige la tarifa fija y se puede comprar igual.
+      enviaCaida = true;
+      envia._cache.clear();
+      const respaldo = await q();
+      assert.strictEqual(respaldo.bySeller[0].rule, "NATIONAL");
+      assert.deepStrictEqual(respaldo.bySeller[0].options, []);
+    } finally {
+      globalThis.fetch = realFetch;
+      delete process.env.ENVIA_API_KEY; delete process.env.ENVIA_ENV; delete process.env.ENVIA_CARRIERS;
+      envia._cache.clear();
+    }
+  });
+
   await t.test("WhatsApp: solo con consentimiento y celular válido", async () => {
     const u = await mkUser("whatsapero", "vendedor", "ClaveWhats123");
     const tk = (await login(u.email, u.password, "10.20.0.1")).body.token;

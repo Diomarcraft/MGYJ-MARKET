@@ -62,7 +62,7 @@ router.get("/orders", asyncHandler(async (req, res) => {
     [ids, req.userId]
   );
   const [charges] = await pool.query(
-    `SELECT osc_order_id, osc_amount, osc_rule FROM order_shipping_charges WHERE osc_order_id IN (?) AND osc_seller_id = ?`,
+    `SELECT osc_order_id, osc_amount, osc_rule, osc_carrier, osc_service, osc_days FROM order_shipping_charges WHERE osc_order_id IN (?) AND osc_seller_id = ?`,
     [ids, req.userId]
   );
   const [claims] = await pool.query(
@@ -98,6 +98,11 @@ router.get("/orders", asyncHandler(async (req, res) => {
         total: mine.reduce((s, i) => s + i.quantity * i.unitPrice, 0),
         // Envío que este vendedor cobró en el pedido (se le abona sin comisión).
         shippingCharge: Number(charges.find((c) => c.osc_order_id === o.ord_id)?.osc_amount || 0),
+        // Transportadora que eligió el comprador (cotización con Envia.com).
+        carrierChosen: (() => {
+          const c = charges.find((x) => x.osc_order_id === o.ord_id);
+          return c && c.osc_carrier ? { carrier: require("../services/envia.service").carrierName(c.osc_carrier), service: c.osc_service, days: c.osc_days } : null;
+        })(),
         claimOpen: claims.some((c) => c.clm_order_id === o.ord_id),
         shipment: shp ? {
           carrier: shp.shp_carrier,
