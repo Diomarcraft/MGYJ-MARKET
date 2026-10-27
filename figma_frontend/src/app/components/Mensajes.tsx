@@ -42,6 +42,7 @@ export function Mensajes({ onNavigate, productId }: MensajesProps) {
   const [lightboxSrc, setLightboxSrc] = useState<string | null>(null);
   const messagesEndRef = useRef<HTMLDivElement>(null);
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const draftRef = useRef<HTMLTextAreaElement>(null);
 
   // ── Cargar conversaciones ──────────────────────────────────
   const loadConversations = useCallback(async (silencioso = false) => {
@@ -73,11 +74,17 @@ export function Mensajes({ onNavigate, productId }: MensajesProps) {
     const initConversation = async () => {
       try {
         // El servidor toma el vendedor, el nombre y el precio del producto.
-        const { conversationId } = await api.post<{ conversationId: number }>("/conversations/start", {
+        const { conversationId, suggestedMessage } = await api.post<{ conversationId: number; suggestedMessage?: string }>("/conversations/start", {
           productId: pid,
         });
         await loadConversations();
         setSelectedConvId(conversationId);
+        // El mensaje sobre el producto queda escrito en la caja, sin enviarse:
+        // el comprador lo envía con Enter o lo cambia.
+        if (suggestedMessage) {
+          setDraft((d) => (d.trim() ? d : suggestedMessage)); // no pisa lo que ya escribió
+          setTimeout(() => draftRef.current?.focus(), 50);
+        }
       } catch {
         await loadConversations();
       }
@@ -252,7 +259,7 @@ export function Mensajes({ onNavigate, productId }: MensajesProps) {
               filteredConvs.map((conv) => (
                 <button
                   key={conv.id}
-                  onClick={() => setSelectedConvId(conv.id)}
+                  onClick={() => { if (conv.id !== selectedConvId) setDraft(""); setSelectedConvId(conv.id); }}
                   className={`w-full flex items-center gap-3 px-4 py-3.5 hover:bg-muted/60 transition-colors text-left border-b border-border/50 ${selectedConvId === conv.id ? "bg-[#1a2e5a]/8 border-l-4 border-l-[#1a2e5a]" : ""}`}
                 >
                   <div className="w-10 h-10 bg-gradient-to-br from-[#1a2e5a] to-[#2d7a3a] rounded-full flex items-center justify-center text-white font-bold text-sm flex-shrink-0 overflow-hidden">
@@ -380,6 +387,7 @@ export function Mensajes({ onNavigate, productId }: MensajesProps) {
                   <Paperclip className="w-5 h-5" />
                 </button>
                 <textarea
+                  ref={draftRef}
                   value={draft}
                   onChange={(e) => setDraft(e.target.value)}
                   onKeyDown={handleKeyDown}

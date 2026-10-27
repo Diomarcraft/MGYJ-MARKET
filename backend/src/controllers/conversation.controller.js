@@ -44,20 +44,12 @@ const startFromProduct = asyncHandler(async (req, res) => {
     isNew = true;
   }
 
-  if (isNew && productName) {
-    const priceTxt = price ? `$${Number(price).toLocaleString("es-CO")} COP` : "";
-    const requester = await userModel.findById(req.userId);
-    await messageModel.create({
-      convId, senderId: req.userId,
-      content: `Hola, estoy interesado/a en: "${productName}"${priceTxt ? ` por ${priceTxt}` : ""}. ¿Sigue disponible?`,
-    });
-    await notificationModel.create({
-      userId: seller.id, title: "Nuevo mensaje",
-      content: `${userModel.rowToUser(requester).nombre} pregunta por: ${productName}`,
-    });
-  }
+  // Ya no se envía un mensaje automático: el texto sugerido se devuelve
+  // para que el comprador lo vea escrito en la caja y decida si lo envía.
+  const priceTxt = price ? `$${Number(price).toLocaleString("es-CO")} COP` : "";
+  const suggestedMessage = `Hola, estoy interesado/a en: "${productName}"${priceTxt ? ` por ${priceTxt}` : ""}. ¿Sigue disponible?`;
 
-  res.json({ conversationId: convId });
+  res.json({ conversationId: convId, isNew, suggestedMessage });
 });
 
 const messages = asyncHandler(async (req, res) => {

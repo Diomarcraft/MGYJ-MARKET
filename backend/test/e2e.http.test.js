@@ -383,8 +383,18 @@ test("API de punta a punta", { skip: db.SKIP, timeout: 180000 }, async (t) => {
     const conv = await call("POST", "/conversations/start", { token: buyerToken, body: { productId: ids["iPhone 15"] } });
     assert.strictEqual(conv.status, 200);
     const convId = conv.body.conversationId;
+    // Abrir el chat desde un producto ya no envía nada solo: el texto sobre
+    // el producto vuelve como sugerencia y el vendedor no ve un chat vacío.
+    assert.match(conv.body.suggestedMessage, /iPhone 15/);
+    const [[{ n: enviados }]] = await pool.query("SELECT COUNT(*) AS n FROM messages WHERE mess_conv_id = ?", [convId]);
+    assert.strictEqual(Number(enviados), 0);
+    const sellerTk = (await login(seller.email, seller.password, "10.4.0.2")).body.token;
+    const verLista = async () => (await call("GET", "/conversations", { token: sellerTk })).body.conversations.some((c) => c.id === convId);
+    assert.strictEqual(await verLista(), false);
+    assert.ok((await call("GET", "/conversations", { token: buyerToken })).body.conversations.some((c) => c.id === convId));
     // Mensaje de foto guardado con el sistema anterior (base64 en la base).
     await pool.query("INSERT INTO messages (mess_conv_id, mess_sender_id, mess_content, mess_is_read) VALUES (?, ?, ?, 0)", [convId, seller.id, PNG_1PX]);
+    assert.strictEqual(await verLista(), true, "con el primer mensaje, el vendedor ya ve la conversación");
     // Mensaje de foto nuevo: se guarda como archivo.
     const sent = await call("POST", `/conversations/${convId}/messages`, { token: buyerToken, body: { content: PNG_1PX } });
     assert.strictEqual(sent.status, 201);
@@ -416,8 +426,30 @@ test("API de punta a punta", { skip: db.SKIP, timeout: 180000 }, async (t) => {
     const noPhone = await call("POST", "/auth/register", { body: { ...base, acceptTerms: true, telefono: "" } });
     assert.ok(noPhone.status === 400 && noPhone.body.fields.phoneNumber);
 
-    const ok = await call("POST", "/auth/register", { body: { ...base, acceptTerms: true } }); // sin sexo: es opcional
-    assert.strictEqual(ok.status, 201);
+    // Con los datos válidos, primero llega un código al correo (SMTP configurado).
+    const antes = sink.messages.length;
+    const pide = await call("POST", "/auth/register", { body: { ...base, acceptTerms: true } }); // sin sexo: es opcional
+    assert.strictEqual(pide.status, 428, JSON.stringify(pide.body));
+    assert.strictEqual(pide.body.code, "EMAIL_CODE_REQUIRED");
+    const correo = await sink.next(antes);
+    assert.ok(correo.to.includes(base.email));
+    const codigo = (correo.decoded.match(/(\d{6}) es tu código/) || [])[1];
+    assert.ok(codigo, "el asunto trae el código de 6 dígitos");
+    const [[guardado]] = await pool.query("SELECT evco_code_hash FROM email_verification_codes WHERE evco_email = ?", [base.email]);
+    assert.strictEqual(guardado.evco_code_hash, sha256(`${base.email}:${codigo}`), "en la base solo queda el hash");
+    // Reenviar enseguida: hay que esperar.
+    assert.strictEqual((await call("POST", "/auth/register/resend-code", { body: { email: base.email } })).status, 429);
+    // Código equivocado: error en el campo y sin cuenta creada.
+    const malo = await call("POST", "/auth/register", { body: { ...base, acceptTerms: true, emailCode: codigo === "000000" ? "111111" : "000000" } });
+    assert.strictEqual(malo.status, 400);
+    assert.ok(malo.body.fields.emailCode);
+    assert.strictEqual((await call("POST", "/auth/login", { body: { email: base.email, password: base.password } })).status, 401);
+
+    const ok = await call("POST", "/auth/register", { body: { ...base, acceptTerms: true, emailCode: codigo } });
+    assert.strictEqual(ok.status, 201, JSON.stringify(ok.body));
+    // El código sirve una sola vez.
+    const [[{ quedan }]] = await pool.query("SELECT COUNT(*) AS quedan FROM email_verification_codes WHERE evco_email = ?", [base.email]);
+    assert.strictEqual(Number(quedan), 0);
     assert.deepStrictEqual(
       [ok.body.user.department, ok.body.user.city, ok.body.user.cityCode, ok.body.user.address],
       ["Antioquia", "Medellín", "05001", "Calle 10 # 20-30"]
@@ -1020,6 +1052,34 @@ test("API de punta a punta", { skip: db.SKIP, timeout: 180000 }, async (t) => {
     // Un comprador no puede ver el registro.
     const btk = (await login(buyer.email, buyer.password, "10.19.0.2")).body.token;
     assert.strictEqual((await call("GET", "/admin/audit", { token: btk })).status, 403);
+  });
+
+  await t.test("categorías del vendedor: las elige él o salen de sus productos", async () => {
+    const auto = await call("GET", `/users/${seller.id}/categories`);
+    assert.strictEqual(auto.status, 200);
+    assert.strictEqual(auto.body.origen, "productos");
+    assert.strictEqual(auto.body.categorias[0].id, String(catId("ELEC")), "primero la categoría con más productos");
+
+    const tk = (await login(seller.email, seller.password, "10.30.0.1")).body.token;
+    const mias = await call("GET", "/auth/categories", { token: tk });
+    assert.deepStrictEqual(mias.body.elegidas, []);
+    assert.ok(mias.body.deProductos.length >= 1);
+
+    const otras = cats.filter((c) => c.cate_code !== "ELEC").slice(0, 2).map((c) => c.cate_id);
+    const put = await call("PUT", "/auth/categories", { token: tk, body: { categorias: otras } });
+    assert.strictEqual(put.status, 200, JSON.stringify(put.body));
+    assert.strictEqual(put.body.elegidas.length, otras.length);
+    const elegidas = await call("GET", `/users/${seller.id}/categories`);
+    assert.strictEqual(elegidas.body.origen, "vendedor");
+    assert.deepStrictEqual(elegidas.body.categorias.map((c) => c.id).sort(), otras.map(String).sort());
+
+    assert.strictEqual((await call("PUT", "/auth/categories", { token: tk, body: { categorias: [999999999] } })).status, 400);
+    assert.strictEqual((await call("PUT", "/auth/categories", { token: tk, body: { categorias: [1, 2, 3, 4, 5, 6, 7] } })).status, 400);
+    assert.strictEqual((await call("PUT", "/auth/categories")).status, 401, "elegir exige sesión");
+
+    // Sin elegidas, vuelve a las de sus productos.
+    await call("PUT", "/auth/categories", { token: tk, body: { categorias: [] } });
+    assert.strictEqual((await call("GET", `/users/${seller.id}/categories`)).body.origen, "productos");
   });
 
   await t.test("WhatsApp: solo con consentimiento y celular válido", async () => {

@@ -1,6 +1,7 @@
 import { motion } from "motion/react";
-import { ArrowLeft, MessageCircle, MapPin, Star, Package, ShoppingCart, Eye, LogIn, Building2, User } from "lucide-react";
-import { useMemo } from "react";
+import { ArrowLeft, MessageCircle, MapPin, Star, Package, ShoppingCart, Eye, LogIn, Building2, User, Tag } from "lucide-react";
+import { useEffect, useMemo, useState } from "react";
+import { api } from "../../lib/api";
 import { useSellerProducts } from "../context/ProductContext";
 import { useCart } from "../context/CartContext";
 import { useUser } from "../context/UserContext";
@@ -17,6 +18,15 @@ export function PerfilVendedor({ onNavigate, sellerId, isVisitor }: PerfilVended
   const { addItem } = useCart();
   const { currentUser } = useUser();
   const isVendor = currentUser?.rol === "vendedor";
+
+  // Categorías del vendedor: las que eligió en su perfil o, si no eligió,
+  // las de sus productos (las calcula el servidor).
+  const [categorias, setCategorias] = useState<{ id: string; name: string }[]>([]);
+  useEffect(() => {
+    api.get<{ categorias: { id: string; name: string }[] }>(`/users/${sellerId}/categories`)
+      .then((r) => setCategorias(r.categorias))
+      .catch(() => setCategorias([]));
+  }, [sellerId]);
 
   const sellerProducts = useMemo(
     () => products.filter((p) => p.sellerId === sellerId && p.estado !== "eliminado"),
@@ -113,6 +123,17 @@ export function PerfilVendedor({ onNavigate, sellerId, isVisitor }: PerfilVended
                 </div>
               </div>
 
+              {categorias.length > 0 && (
+                <div className="flex flex-wrap items-center gap-2 mb-4" aria-label="Categorías del vendedor">
+                  <Tag className="w-4 h-4 text-[#2d7a3a]" aria-hidden="true" />
+                  {categorias.map((c) => (
+                    <span key={c.id} className="px-2.5 py-0.5 text-xs font-medium rounded-full bg-[#2d7a3a]/10 text-[#2d7a3a] border border-[#2d7a3a]/20">
+                      {c.name}
+                    </span>
+                  ))}
+                </div>
+              )}
+
               {allReviews.length > 0 && (
                 <div className="flex items-center gap-2 mb-4">
                   <div className="flex gap-0.5">
@@ -171,7 +192,7 @@ export function PerfilVendedor({ onNavigate, sellerId, isVisitor }: PerfilVended
               {[
                 { label: "Productos", value: activeProducts.length, color: "text-[#1a2e5a]" },
                 { label: "Reseñas", value: allReviews.length, color: "text-yellow-600" },
-                { label: "Categoría", value: sellerProducts[0]?.category ?? "—", color: "text-[#2d7a3a]" },
+                { label: categorias.length === 1 ? "Categoría" : "Categorías", value: categorias.length || "—", color: "text-[#2d7a3a]" },
                 {
                   label: "Calificación",
                   value: allReviews.length > 0 ? `${avgRating.toFixed(1)} ★` : "Sin reseñas",

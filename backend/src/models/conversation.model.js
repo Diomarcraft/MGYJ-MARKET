@@ -48,7 +48,9 @@ async function listForUser(userId) {
     return text.slice(0, 40);
   };
 
-  return convs.map((c) => {
+  // Una conversación sin mensajes solo la ve quien la abrió (el comprador):
+  // al vendedor le aparece cuando le llega el primer mensaje.
+  return convs.filter((c) => lastByConv[c.id] || String(c.buyer_id) === String(userId)).map((c) => {
     const otherId = String(c.buyer_id) === String(userId) ? c.seller_id : c.buyer_id;
     const other = userMap[otherId];
     const last = lastByConv[c.id];
