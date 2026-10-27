@@ -18,6 +18,8 @@ export interface VariantesProducto { label1: string; label2: string | null; item
 // Lo que se envía al guardar (sin ids): ver EditorVariantes.tsx.
 export interface VariantesPayload { label1: string; label2: string | null; items: { value1: string; value2: string; stock: number }[] }
 
+export interface PaqueteEnvio { weightKg: number; lengthCm: number; widthCm: number; heightCm: number }
+
 export interface Producto {
   id: number;
   name: string;
@@ -31,6 +33,7 @@ export interface Producto {
   images: string[];
   specifications: { label: string; value: string }[];
   location: string;
+  paquete?: PaqueteEnvio | null; // peso y medidas para cotizar el envío
   views: number;
   published: string;
   estado: "activo" | "pausado" | "eliminado";
@@ -85,6 +88,7 @@ export function ProductProvider({ children }: { children: ReactNode }) {
       images: product.images,
       specifications: product.specifications,
       location: product.location,
+      paquete: product.paquete ?? null,
       contentDeclaration: product.contentDeclaration === true,
       variants: product.variants ?? null,
     });
@@ -100,6 +104,7 @@ export function ProductProvider({ children }: { children: ReactNode }) {
     if (updates.images !== undefined) patch.images = updates.images;
     if (updates.specifications !== undefined) patch.specifications = updates.specifications;
     if (updates.location !== undefined) patch.location = updates.location;
+    if (updates.paquete !== undefined) patch.paquete = updates.paquete;
     if (updates.estado !== undefined) patch.estado = updates.estado;
     if (updates.variants !== undefined) patch.variants = updates.variants;
 

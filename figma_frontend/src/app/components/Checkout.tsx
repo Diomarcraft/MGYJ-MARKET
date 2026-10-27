@@ -48,9 +48,16 @@ interface OrderStatus {
 // página de Wompi (fuera de nuestra SPA) y hasta que regresa.
 const PENDING_KEY = "mgyjmarket_pending_order";
 
+interface OpcionEnvio { id: string; carrier: string; carrierName: string; service: string; label: string; price: number; days: string | null }
+
 interface CotizacionEnvio {
   total: number;
-  bySeller: { sellerId: string; sellerName: string; amount: number; rule: "LOCAL" | "NATIONAL" | "FREE"; subtotal: number; freeFrom: number | null }[];
+  bySeller: {
+    sellerId: string; sellerName: string; amount: number; rule: "LOCAL" | "NATIONAL" | "FREE" | "CARRIER";
+    subtotal: number; freeFrom: number | null;
+    // Tarifas reales de transportadoras (Envia.com) y la elegida.
+    options?: OpcionEnvio[]; choice?: OpcionEnvio | null;
+  }[];
 }
 
 interface PendingOrder {
@@ -123,7 +130,14 @@ export function Checkout({ onNavigate }: CheckoutProps) {
       .catch(() => { if (!cancel) setCotizacion(null); });
     return () => { cancel = true; };
   }, [deliveryCity, items.length]);
-  const shipping = cotizacion?.total ?? paymentConfig?.shipping ?? 0;
+  // Transportadora elegida por vendedor (si hay tarifas reales). El servidor
+  // vuelve a cotizar al pagar: aquí solo se muestra y se manda la elección.
+  const [elecciones, setElecciones] = useState<Record<string, string>>({});
+  const costoVendedor = (b: CotizacionEnvio["bySeller"][number]) => {
+    const op = b.options?.find((o) => o.id === elecciones[b.sellerId]);
+    return op ? op.price : b.amount;
+  };
+  const shipping = cotizacion ? cotizacion.bySeller.reduce((sum, b) => sum + costoVendedor(b), 0) : paymentConfig?.shipping ?? 0;
   // Cupón (solo pagos en línea; lo valida y lo aplica el servidor).
   const [cuponTexto, setCuponTexto] = useState("");
   const [cupon, setCupon] = useState<{ code: string; discount: number; label: string } | null>(null);
@@ -145,12 +159,35 @@ export function Checkout({ onNavigate }: CheckoutProps) {
   // Contraentrega: por Wompi solo pasa el envío; si es gratis, no hay cobro posible.
   const codDisponible = shipping > 0;
   useEffect(() => { if (!codDisponible && paymentMethod === "contraentrega") setPaymentMethod("online"); }, [codDisponible, paymentMethod]);
-  const detalleEnvio = cotizacion && (cotizacion.bySeller.length > 1 || cotizacion.bySeller.some((b) => b.rule !== "NATIONAL")) && (
-    <ul className="text-xs text-muted-foreground space-y-0.5 pl-3">
+  const hayTransportadoras = !!cotizacion?.bySeller.some((b) => (b.options?.length ?? 0) > 0);
+  const detalleEnvio = cotizacion && (hayTransportadoras || cotizacion.bySeller.length > 1 || cotizacion.bySeller.some((b) => b.rule !== "NATIONAL")) && (
+    <ul className="text-xs text-muted-foreground space-y-2 pl-3">
       {cotizacion.bySeller.map((b) => (
-        <li key={b.sellerId} className="flex justify-between gap-2">
-          <span className="truncate">{b.sellerName} · {b.rule === "FREE" ? "envío gratis" : b.rule === "LOCAL" ? "en tu ciudad" : "nacional"}</span>
-          <span>{b.amount ? `$${b.amount.toLocaleString("es-CO")}` : "Gratis"}</span>
+        <li key={b.sellerId}>
+          <div className="flex justify-between gap-2">
+            <span className="truncate">
+              {b.sellerName} · {b.rule === "FREE" ? "envío gratis" : b.rule === "CARRIER" ? "elige la transportadora" : b.rule === "LOCAL" ? "en tu ciudad" : "nacional"}
+            </span>
+            <span>{costoVendedor(b) ? `$${costoVendedor(b).toLocaleString("es-CO")}` : "Gratis"}</span>
+          </div>
+          {!!b.options?.length && (
+            <fieldset className="mt-1.5 space-y-1">
+              <legend className="sr-only">Transportadora para el pedido de {b.sellerName}</legend>
+              {b.options.map((o) => {
+                const elegida = (elecciones[b.sellerId] ?? b.choice?.id ?? b.options![0].id) === o.id;
+                return (
+                  <label key={o.id} className={`flex items-center justify-between gap-2 rounded-lg border px-2.5 py-1.5 cursor-pointer ${elegida ? "border-[#1a2e5a] bg-[#1a2e5a]/5 text-foreground" : "border-border"}`}>
+                    <span className="flex items-center gap-2 min-w-0">
+                      <input type="radio" name={`envio-${b.sellerId}`} value={o.id} checked={elegida}
+                        onChange={() => setElecciones((e) => ({ ...e, [b.sellerId]: o.id }))} className="accent-[#1a2e5a]" />
+                      <span className="truncate"><strong>{o.carrierName}</strong> · {o.label}{o.days ? ` · ${o.days}` : ""}</span>
+                    </span>
+                    <span className="font-medium">${o.price.toLocaleString("es-CO")}</span>
+                  </label>
+                );
+              })}
+            </fieldset>
+          )}
         </li>
       ))}
     </ul>
@@ -241,6 +278,7 @@ export function Checkout({ onNavigate }: CheckoutProps) {
         phone: deliveryPhone.trim(),
         paymentMethod,
         couponCode: paymentMethod === "online" && cupon ? cupon.code : undefined,
+        shippingChoices: elecciones,
       });
 
       const pending: PendingOrder = { orderId: resp.orderId, sellers, address, city };

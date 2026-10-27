@@ -39,8 +39,9 @@ async function createOrderTx({ buyerId, items, subtotal, shipping, total, amount
     // Envío que cobra cada vendedor (se le paga a él al liquidar).
     for (const sh of shippingBySeller) {
       await conn.query(
-        `INSERT INTO order_shipping_charges (osc_order_id, osc_seller_id, osc_amount, osc_rule) VALUES (?, ?, ?, ?)`,
-        [orderId, sh.sellerId, sh.amount, sh.rule]
+        `INSERT INTO order_shipping_charges (osc_order_id, osc_seller_id, osc_amount, osc_rule, osc_carrier, osc_service, osc_days)
+         VALUES (?, ?, ?, ?, ?, ?, ?)`,
+        [orderId, sh.sellerId, sh.amount, sh.rule, sh.choice?.carrier || null, sh.choice?.service || null, sh.choice?.days || null]
       );
     }
 

@@ -59,6 +59,10 @@ const LIST_SELECT = `
     p.prod_deleted_at            AS deleted_at,
     p.prod_created_at             AS created_at,
     p.prod_variant_label1          AS variant_label1,
+    p.prod_weight_kg      AS weight_kg,
+    p.prod_length_cm      AS length_cm,
+    p.prod_width_cm       AS width_cm,
+    p.prod_height_cm      AS height_cm,
     u.user_id             AS seller_id,
     u.user_first_name      AS seller_first_name,
     u.user_last_name        AS seller_last_name,
@@ -122,6 +126,10 @@ function rowToProducto(row, comments, sellerRating) {
     images: images.length ? images : [PLACEHOLDER_IMG], // Pasamos el array completo al frontend
     specifications: specs,
     location: row.location || "Colombia",
+    // Peso y medidas del paquete (para cotizar el envío); null si no los puso.
+    paquete: row.weight_kg != null
+      ? { weightKg: Number(row.weight_kg), lengthCm: Number(row.length_cm), widthCm: Number(row.width_cm), heightCm: Number(row.height_cm) }
+      : null,
     views: row.views || 0,
     published: new Date(row.created_at).toLocaleDateString("es-CO", { year: "numeric", month: "long", day: "numeric" }),
     estado: computeEstado(row),
@@ -260,6 +268,11 @@ async function update(id, updates) {
   if (updates.images !== undefined) { sets.push("prod_images = ?"); params.push(JSON.stringify(updates.images)); }
   if (updates.specifications !== undefined) { sets.push("prod_specifications = ?"); params.push(JSON.stringify(updates.specifications)); }
   if (updates.location !== undefined) { sets.push("prod_location = ?"); params.push(updates.location); }
+  if (updates.paquete !== undefined) {
+    const pq = updates.paquete || {};
+    sets.push("prod_weight_kg = ?", "prod_length_cm = ?", "prod_width_cm = ?", "prod_height_cm = ?");
+    params.push(pq.weightKg ?? null, pq.lengthCm ?? null, pq.widthCm ?? null, pq.heightCm ?? null);
+  }
 
   if (updates.estado !== undefined) {
     if (updates.estado === "eliminado") {

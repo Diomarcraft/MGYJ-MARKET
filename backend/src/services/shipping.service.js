@@ -64,30 +64,66 @@ async function saveSettings(sellerId, body = {}) {
 }
 
 /**
- * Envío de un carrito. `items`: [{ sellerId, price, quantity }].
- * Devuelve { total, bySeller: [{ sellerId, amount, rule, subtotal, freeFrom }] }
- * rule: LOCAL | NATIONAL | FREE
+ * Envío de un carrito. `items`: [{ sellerId, price, quantity, weightKg?, lengthCm?, widthCm?, heightCm? }].
+ * Devuelve { total, bySeller: [{ sellerId, amount, rule, subtotal, freeFrom, options, choice }] }
+ * rule: LOCAL | NATIONAL | FREE | CARRIER
+ *
+ * Con Envia.com configurado (envia.service) cada vendedor muestra las
+ * tarifas reales de las transportadoras: `options`, y `choice` es la que
+ * eligió el comprador (opts.choices[sellerId]) o la más barata. Si Envia
+ * no responde, rige la tarifa fija del vendedor como antes.
  */
-async function quote(items, buyerCityCode, db = pool) {
+async function quote(items, buyerCityCode, db = pool, opts = {}) {
   const groups = new Map();
   for (const it of items) {
     const key = String(it.sellerId);
-    groups.set(key, (groups.get(key) || 0) + Number(it.price) * Number(it.quantity));
+    if (!groups.has(key)) groups.set(key, { subtotal: 0, items: [] });
+    const g = groups.get(key);
+    g.subtotal += Number(it.price) * Number(it.quantity);
+    g.items.push(it);
   }
   const ids = [...groups.keys()];
-  const cities = new Map();
+  const sellers = new Map();
   if (ids.length) {
-    const [rows] = await db.query(`SELECT user_id, user_city_dane_code FROM users WHERE user_id IN (?)`, [ids]);
-    for (const r of rows) cities.set(String(r.user_id), r.user_city_dane_code || null);
+    const [rows] = await db.query(
+      `SELECT user_id, user_city_dane_code, user_address, user_phone_number, user_first_name, user_last_name FROM users WHERE user_id IN (?)`,
+      [ids]
+    );
+    for (const r of rows) sellers.set(String(r.user_id), r);
   }
+  const envia = require("./envia.service");
+  const choices = opts.choices && typeof opts.choices === "object" ? opts.choices : {};
   const bySeller = [];
-  for (const [sellerId, subtotal] of groups) {
+  for (const [sellerId, g] of groups) {
+    const { subtotal } = g;
     const s = await getSettings(sellerId, db);
-    const local = !!buyerCityCode && cities.get(sellerId) === String(buyerCityCode);
+    const seller = sellers.get(sellerId) || {};
+    const sellerCity = seller.user_city_dane_code || null;
+    const local = !!buyerCityCode && sellerCity === String(buyerCityCode);
     let rule = local ? "LOCAL" : "NATIONAL";
     let amount = local ? s.local : s.national;
-    if (s.freeFrom !== null && subtotal >= s.freeFrom) { rule = "FREE"; amount = 0; }
-    bySeller.push({ sellerId, amount, rule, subtotal, freeFrom: s.freeFrom });
+    let options = [];
+    let choice = null;
+    if (s.freeFrom !== null && subtotal >= s.freeFrom) {
+      rule = "FREE";
+      amount = 0;
+    } else if (envia.isConfigured() && sellerCity && buyerCityCode) {
+      options = await envia.rates({
+        origin: {
+          name: `${seller.user_first_name || ""} ${seller.user_last_name || ""}`.trim(),
+          phone: seller.user_phone_number, street: seller.user_address, cityCode: sellerCity,
+        },
+        destination: { ...(opts.destination || {}), cityCode: String(buyerCityCode) },
+        items: g.items,
+        declaredValue: subtotal,
+      }, opts.fetchImpl ? { fetchImpl: opts.fetchImpl } : undefined);
+      if (options.length) {
+        choice = options.find((o) => o.id === choices[sellerId]) || options[0];
+        rule = "CARRIER";
+        amount = choice.price;
+      }
+    }
+    bySeller.push({ sellerId, amount, rule, subtotal, freeFrom: s.freeFrom, options, choice });
   }
   return { total: bySeller.reduce((sum, x) => sum + x.amount, 0), bySeller };
 }

@@ -1,4 +1,5 @@
 import { motion } from "motion/react";
+import { CamposPaquete, paqueteVacio, paqueteDesde, paquetePayload, type PaqueteForm } from "./CamposPaquete";
 import { ArrowLeft, Upload, X } from "lucide-react";
 import { useState } from "react";
 import { useProducts, useProduct, type Producto } from "../context/ProductContext";
@@ -46,6 +47,7 @@ function EditarProductoForm({ onNavigate, producto }: { onNavigate: (view: strin
   const [cantidad, setCantidad] = useState(String(producto?.stock ?? 1));
   const [variantes, setVariantes] = useState<VariantesForm>(() => variantesDesdeProducto(producto?.variants));
   const [categoria, setCategoria] = useState(producto?.category ?? "");
+  const [paquete, setPaquete] = useState<PaqueteForm>(() => paqueteDesde(producto?.paquete));
   const [ubicacion, setUbicacion] = useState(producto?.location ?? "");
   const [imagenes, setImagenes] = useState<string[]>(producto?.images ?? (producto?.image ? [producto.image] : []));
   // Se cargan TODAS las especificaciones guardadas (hasta 10) para
@@ -117,6 +119,12 @@ function EditarProductoForm({ onNavigate, producto }: { onNavigate: (view: strin
       return;
     }
 
+    const paquetePayloadValue = paquetePayload(paquete);
+    if (typeof paquetePayloadValue === "string") {
+      setError(paquetePayloadValue);
+      return;
+    }
+
     setIsLoading(true);
 
     try {
@@ -127,6 +135,7 @@ function EditarProductoForm({ onNavigate, producto }: { onNavigate: (view: strin
         stock,
         category: categoria,
         location: ubicacion.trim() || "Colombia",
+        paquete: paquetePayloadValue,
         image: imagenes[0],
         images: imagenes,
         specifications: validSpecs,
@@ -262,6 +271,8 @@ function EditarProductoForm({ onNavigate, producto }: { onNavigate: (view: strin
               />
             </div>
           </div>
+
+          <CamposPaquete value={paquete} onChange={setPaquete} />
 
           <div>
             <label htmlFor="descripcion" className="block text-foreground mb-2 text-sm font-medium">
