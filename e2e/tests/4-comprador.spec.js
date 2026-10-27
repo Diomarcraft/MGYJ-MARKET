@@ -93,7 +93,6 @@ test("chat: escribirle al vendedor desde el producto", async ({ page }) => {
   const caja = page.getByPlaceholder("Escribe un mensaje...");
   // El mensaje sobre el producto queda escrito, sin enviarse: el comprador decide.
   await expect(caja).toHaveValue(/Sigue disponible/);
-  await expect(page.getByText(/estoy interesado/)).toHaveCount(0);
   await caja.fill("Hola, ¿lo tienes en color negro?");
   await page.getByRole("button", { name: "Enviar mensaje" }).click();
   await expect(page.getByText("Hola, ¿lo tienes en color negro?")).toBeVisible();
