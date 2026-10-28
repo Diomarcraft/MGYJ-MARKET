@@ -4,10 +4,14 @@ const nodemailer = require("nodemailer");
 // de aplicación, Brevo, Mailgun, SES…). Se configura en backend/.env:
 //   SMTP_HOST, SMTP_PORT, SMTP_USER, SMTP_PASSWORD (o SMTP_PASS), MAIL_FROM
 //   SMTP_SECURE=true fuerza TLS directo (por defecto solo en el puerto 465).
-// Si falta SMTP_HOST, isConfigured() es false y nadie intenta enviar.
+// Si falta SMTP_HOST (o la contraseña de SMTP_USER), isConfigured() es false y nadie intenta enviar.
 
 function isConfigured() {
-  return !!process.env.SMTP_HOST;
+  // Con usuario pero sin contraseña (instalador sin la clave de aplicación)
+  // no se puede enviar: se trata como no configurado, para que el registro
+  // no exija un código que nunca llegaría.
+  if (!process.env.SMTP_HOST) return false;
+  return !process.env.SMTP_USER || !!(process.env.SMTP_PASSWORD || process.env.SMTP_PASS);
 }
 
 let transporter = null;

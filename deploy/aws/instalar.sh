@@ -126,6 +126,10 @@ WOMPI_INTEGRITY_SECRET=
 WOMPI_EVENTS_SECRET=
 PAYOUT_MODE=manual
 
+# Envíos con tarifas reales de transportadoras (Envia.com). Sin llave rige la tarifa fija.
+ENVIA_API_KEY=
+ENVIA_ENV=sandbox
+
 # Seguridad
 ADMIN_REQUIRE_2FA=true
 SELLER_VERIFICATION_REQUIRED=true

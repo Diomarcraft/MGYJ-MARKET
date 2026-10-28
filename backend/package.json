@@ -10,7 +10,7 @@
     "dev": "nodemon src/server.js",
     "wallet:backfill": "node scripts/backfill-wallets.js",
     "wallet:encrypt-accounts": "node scripts/encrypt-payout-accounts.js",
-    "test": "node --test test/finance.test.js test/lote7.test.js test/search.test.js test/images.test.js test/passwordPolicy.test.js test/seo.test.js test/export.test.js test/whatsapp.test.js test/envia.test.js",
+    "test": "node --test test/finance.test.js test/lote7.test.js test/search.test.js test/images.test.js test/passwordPolicy.test.js test/seo.test.js test/export.test.js test/whatsapp.test.js test/envia.test.js test/mailer.test.js",
     "images:migrate": "node scripts/migrate-images-to-files.js",
     "test:db": "node --test --test-concurrency=1 test/integration.db.test.js test/e2e.http.test.js",
     "test:db:ci": "node --test --test-concurrency=1 --test-reporter=spec --test-reporter-destination=stdout --test-reporter=./test/reporter-github.mjs --test-reporter-destination=stdout test/integration.db.test.js test/e2e.http.test.js",
