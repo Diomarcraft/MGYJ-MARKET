@@ -53,7 +53,7 @@ async function send(rawEmail, name) {
       console.log(`[registro] (sin correo) código para ${email}: ${code}`);
     }
     if (mailer.isConfigured()) {
-      throw new CodeError("No pudimos enviar el correo con el código. Revisa que el correo esté bien escrito o intenta de nuevo.", 502, "EMAIL_CODE_SEND_FAILED");
+      throw new CodeError("No pudimos enviar el correo con el código. Intenta de nuevo en unos minutos; si sigue pasando, escríbenos a mgyjmarket@gmail.com.", 502, "EMAIL_CODE_SEND_FAILED");
     }
   }
 }

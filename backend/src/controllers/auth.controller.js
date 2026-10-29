@@ -116,7 +116,10 @@ const register = asyncHandler(async (req, res) => {
       await registerCode.verify(cleanEmail, req.body.emailCode);
     } catch (err) {
       if (err instanceof registerCode.CodeError) {
-        return res.status(err.status).json({ error: err.message, code: err.code, fields: { emailCode: err.message } });
+        // Si el correo no salió (problema del servidor), no se abre la casilla
+        // del código: se muestra el error general del formulario.
+        const fields = err.code === "EMAIL_CODE_SEND_FAILED" ? undefined : { emailCode: err.message };
+        return res.status(err.status).json({ error: err.message, code: err.code, fields });
       }
       throw err;
     }
