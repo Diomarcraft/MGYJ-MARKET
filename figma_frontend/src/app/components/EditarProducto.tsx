@@ -7,6 +7,7 @@ import { EspecificacionesEditor, validateSpecs, emptySpec, type Spec } from "./E
 import { optimizarImagen } from "../../lib/imagenes";
 import { EditorVariantes, variantesDesdeProducto, variantesPayload, problemaVariantes, stockTotal, type VariantesForm } from "./EditorVariantes";
 import { BarraPagina } from "./BarraPagina";
+import { AsistenteIA, combinarSpecs, type SugerenciaIA } from "./AsistenteIA";
 
 interface EditarProductoProps {
   onNavigate: (view: string) => void;
@@ -87,6 +88,13 @@ function EditarProductoForm({ onNavigate, producto }: { onNavigate: (view: strin
 
   const removeImage = (index: number) => {
     setImagenes((prev) => prev.filter((_, i) => i !== index));
+  };
+
+  const aplicarSugerencia = (s: SugerenciaIA) => {
+    setNombre(s.name);
+    setDescripcion(s.description);
+    if (CATEGORIAS.some((c) => c.value === s.category)) setCategoria(s.category);
+    setSpecs((prev) => combinarSpecs(prev, s.specifications));
   };
 
   const handleSubmit = async (e: React.FormEvent) => {
@@ -342,6 +350,8 @@ function EditarProductoForm({ onNavigate, producto }: { onNavigate: (view: strin
               )}
             </div>
           </div>
+
+          <AsistenteIA nombre={nombre} categoria={categoria} imagenes={imagenes} onAplicar={aplicarSugerencia} />
 
           <div className="flex gap-4 pt-2">
             <motion.button
