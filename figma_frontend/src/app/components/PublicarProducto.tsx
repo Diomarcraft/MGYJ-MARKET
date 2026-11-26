@@ -9,6 +9,7 @@ import { EspecificacionesEditor, validateSpecs, emptySpec, type Spec } from "./E
 import { optimizarImagen } from "../../lib/imagenes";
 import { EditorVariantes, variantesVacias, variantesPayload, problemaVariantes, stockTotal, type VariantesForm } from "./EditorVariantes";
 import { BarraPagina } from "./BarraPagina";
+import { AsistenteIA, combinarSpecs, type SugerenciaIA } from "./AsistenteIA";
 
 interface PublicarProductoProps {
   onNavigate: (view: string) => void;
@@ -69,6 +70,13 @@ export function PublicarProducto({ onNavigate }: PublicarProductoProps) {
 
   const removeImage = (index: number) => {
     setImagenes((prev) => prev.filter((_, i) => i !== index));
+  };
+
+  const aplicarSugerencia = (s: SugerenciaIA) => {
+    setNombre(s.name);
+    setDescripcion(s.description);
+    if (CATS_BASE.some((c) => c.code === s.category)) setCategoriaCode(s.category);
+    setSpecs((prev) => combinarSpecs(prev, s.specifications));
   };
 
   const handleSubmit = async (e: React.FormEvent) => {
@@ -358,6 +366,8 @@ export function PublicarProducto({ onNavigate }: PublicarProductoProps) {
               La primera imagen será la imagen principal del anuncio.
             </p>
           </div>
+
+          <AsistenteIA nombre={nombre} categoria={categoriaCode} imagenes={imagenes} onAplicar={aplicarSugerencia} />
 
           <label className="flex items-start gap-3 cursor-pointer text-sm text-foreground bg-muted/40 border border-border rounded-xl p-4">
             <input

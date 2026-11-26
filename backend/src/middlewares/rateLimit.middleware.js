@@ -70,4 +70,12 @@ const checkoutLimiter = limiter({
   message: "Iniciaste demasiados pagos seguidos. Espera unos minutos.",
 });
 
-module.exports = { apiLimiter, loginLimiter, registerLimiter, passwordRecoveryLimiter, passwordChangeLimiter, resetTokenCheckLimiter, checkoutLimiter };
+// Peticiones a la IA (cada una se paga). Además hay un límite diario por
+// usuario en services/ai.service.js.
+const aiLimiter = limiter({
+  windowMinutes: 1,
+  max: 6,
+  message: "Estás usando la IA muy seguido. Espera un minuto.",
+});
+
+module.exports = { apiLimiter, loginLimiter, registerLimiter, passwordRecoveryLimiter, passwordChangeLimiter, resetTokenCheckLimiter, checkoutLimiter, aiLimiter };

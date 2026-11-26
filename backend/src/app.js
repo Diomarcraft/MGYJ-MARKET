@@ -79,6 +79,7 @@ const IMAGE_ROUTES = [
   /^\/api\/auth\/(register|me)\/?$/,           // foto de perfil
   /^\/api\/conversations\/\d+\/messages\/?$/,  // foto en el chat
   /^\/api\/verification\/?$/,                 // documentos del vendedor
+  /^\/api\/ai\/product-listing\/?$/,           // fotos para la IA
 ];
 app.use((req, res, next) => {
   const big = req.method !== "GET" && IMAGE_ROUTES.some((re) => re.test(req.path));
@@ -124,6 +125,7 @@ app.use("/api/favorites", favoriteRoutes);
 app.use("/api/sales", salesRoutes);
 app.use("/api/realtime", realtimeRoutes);
 app.use("/api/verification", verificationRoutes);
+app.use("/api/ai", require("./routes/ai.routes"));
 
 // El 404 de "ruta no encontrada" solo aplica a /api/*: cualquier otra
 // ruta (las páginas de la app web) las maneja Vite — ver server.js,
